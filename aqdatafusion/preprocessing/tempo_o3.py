@@ -10,6 +10,7 @@ import pandas as pd
 import xarray as xr
 
 from aqdatafusion.contracts import DatasetBundle
+from aqdatafusion.preprocessing.tempo_grid import normalize_tempo_grid
 
 
 class TempoO3ProfilePreprocessor:
@@ -47,7 +48,14 @@ class TempoO3ProfilePreprocessor:
                 cleaned = value.where(layer_valid).expand_dims(time=[_timestamp(current)])
                 cleaned = cleaned.rename({"latitude": "lat", "longitude": "lon"})
                 cleaned_variables.append(cleaned.to_dataset(name=name))
-            frames.append(xr.merge(cleaned_variables))
+            frames.append(
+                normalize_tempo_grid(
+                    xr.merge(cleaned_variables),
+                    configuration,
+                    self.source_key,
+                    science_variables,
+                )
+            )
             statistics.append({"input_pixels": int(next(iter(values.values())).size), "qc_valid_pixels": int(valid.sum())})
         if not frames:
             result = _empty_dataset(configuration)
@@ -67,7 +75,7 @@ class TempoO3ProfilePreprocessor:
             "preprocessing": "OpenDAP spatial subsets, layer-24 selection, quality control, hourly averaging",
             "profile_layers": profile_layers,
             "quality_control": "finite values, fill-value removal, eff_cloud_fraction <= 0.5, solar and viewing zenith angles <= 80 degrees",
-            "grid": "native approximately 0.04 degree latitude-longitude grid; no regridding",
+            "grid": "native approximately 0.04 degree latitude-longitude grid normalized to the configured region cell centers; no interpolation",
             "timestamps": "UTC, aligned to the center of the hour",
         })
         return DatasetBundle(self.source_key, result, {
@@ -96,8 +104,10 @@ def _request_timestamp(value: Any) -> np.datetime64 | None:
 def _empty_dataset(configuration: Mapping[str, Any]) -> xr.Dataset:
     bounds = configuration["region"]["bounds"]
     resolution = float(configuration["input_data"]["datasets"]["TEMPO_O3"]["regridding"].get("latlon_resolution", 0.04))
-    lat = bounds["latitude"][0] + (np.arange(int(np.ceil((bounds["latitude"][1] - bounds["latitude"][0]) / resolution))) + 0.5) * resolution
-    lon = bounds["longitude"][0] + (np.arange(int(np.ceil((bounds["longitude"][1] - bounds["longitude"][0]) / resolution))) + 0.5) * resolution
+    lat_count = int(np.ceil((bounds["latitude"][1] - bounds["latitude"][0]) / resolution - 1.0e-9))
+    lon_count = int(np.ceil((bounds["longitude"][1] - bounds["longitude"][0]) / resolution - 1.0e-9))
+    lat = bounds["latitude"][0] + (np.arange(lat_count) + 0.5) * resolution
+    lon = bounds["longitude"][0] + (np.arange(lon_count) + 0.5) * resolution
     variables = {
         f"ozone_profile_layer_{layer}": (("time", "lat", "lon"), np.empty((0, len(lat), len(lon))))
         for layer in _profile_layers(configuration["input_data"]["datasets"]["TEMPO_O3"])

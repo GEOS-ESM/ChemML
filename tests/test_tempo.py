@@ -83,12 +83,40 @@ def test_tempo_preprocessor_qc_and_hourly_aggregation(tmp_path: Path) -> None:
         DatasetBundle("TEMPO_NO2", [first, second], {}), _configuration(tmp_path)
     )
 
-    assert result.data.sizes == {"time": 1, "lat": 2, "lon": 2}
+    assert result.data.sizes == {"time": 1, "lat": 5, "lon": 5}
     assert result.data.time.values[0] == np.datetime64("2026-05-01T17:30:00")
     assert int(result.data["vertical_column_troposphere"].notnull().sum()) == 3
     assert result.data["vertical_column_troposphere"].sel(lat=33.01, lon=-84.99).item() == 1.0
     assert result.data["valid_pixel_count"].item() == 6
     assert result.metadata["timestamps_utc"] is True
+
+
+def test_tempo_preprocessor_collapses_duplicate_source_axes(tmp_path: Path) -> None:
+    values = np.arange(16.0).reshape(1, 4, 4)
+    duplicate_axes = xr.Dataset(
+        {
+            "vertical_column_troposphere": (("time", "latitude", "longitude"), values),
+            "main_data_quality_flag": (("time", "latitude", "longitude"), np.zeros_like(values)),
+        },
+        coords={
+            "time": [0],
+            "latitude": [33.01, 33.01, 33.03, 33.03],
+            "longitude": [-84.99, -84.99, -84.97, -84.97],
+        },
+        attrs={"time_coverage_start": "2026-05-01T17:03:00Z"},
+    )
+    path = tmp_path / "duplicate_axes.nc"
+    duplicate_axes.to_netcdf(path)
+
+    result = TempoNo2Preprocessor().preprocess(
+        DatasetBundle("TEMPO_NO2", [path], {}), _configuration(tmp_path)
+    )
+
+    assert result.data.sizes == {"time": 1, "lat": 5, "lon": 5}
+    assert result.data.lat.values.tolist() == [33.01, 33.03, 33.05, 33.07, 33.09]
+    assert result.data.lon.values.tolist() == [-84.99, -84.97, -84.95, -84.93, -84.91]
+    assert int(result.data["vertical_column_troposphere"].notnull().sum()) == 4
+    assert result.data["valid_pixel_count"].item() == 4
 
 
 def test_tempo_acquisition_caches_open_dap_subsets(monkeypatch, tmp_path: Path) -> None:

@@ -10,6 +10,7 @@ import pandas as pd
 import xarray as xr
 
 from aqdatafusion.contracts import DatasetBundle
+from aqdatafusion.preprocessing.tempo_grid import normalize_tempo_grid
 
 
 SCIENCE_VARIABLE = "vertical_column_troposphere"
@@ -40,7 +41,14 @@ class TempoNo2Preprocessor:
             timestamp = _timestamp(current)
             cleaned = cleaned.expand_dims(time=[timestamp])
             cleaned = cleaned.rename({"latitude": "lat", "longitude": "lon"})
-            frames.append(cleaned.to_dataset(name=SCIENCE_VARIABLE))
+            frames.append(
+                normalize_tempo_grid(
+                    cleaned.to_dataset(name=SCIENCE_VARIABLE),
+                    configuration,
+                    self.source_key,
+                    (SCIENCE_VARIABLE,),
+                )
+            )
             statistics.append(
                 {"input_pixels": int(value.size), "qc_valid_pixels": int(valid.sum())}
             )
@@ -62,7 +70,7 @@ class TempoNo2Preprocessor:
                 "source": "TEMPO_NO2_L3 V04",
                 "preprocessing": "OpenDAP spatial subsets, quality control, hourly averaging",
                 "quality_control": "finite science and flag values with main_data_quality_flag <= configured maximum; negative NO2 retained",
-                "grid": "native approximately 0.02 degree latitude-longitude grid; no regridding",
+                "grid": "native approximately 0.02 degree latitude-longitude grid normalized to the configured region cell centers; no interpolation",
                 "timestamps": "UTC, aligned to the center of the hour",
             }
         )
@@ -102,8 +110,10 @@ def _request_timestamp(value: Any) -> np.datetime64 | None:
 def _empty_dataset(configuration: Mapping[str, Any]) -> xr.Dataset:
     bounds = configuration["region"]["bounds"]
     resolution = float(configuration["input_data"]["datasets"]["TEMPO_NO2"]["regridding"].get("latlon_resolution", 0.02))
-    lat = bounds["latitude"][0] + (np.arange(int(np.ceil((bounds["latitude"][1] - bounds["latitude"][0]) / resolution))) + 0.5) * resolution
-    lon = bounds["longitude"][0] + (np.arange(int(np.ceil((bounds["longitude"][1] - bounds["longitude"][0]) / resolution))) + 0.5) * resolution
+    lat_count = int(np.ceil((bounds["latitude"][1] - bounds["latitude"][0]) / resolution - 1.0e-9))
+    lon_count = int(np.ceil((bounds["longitude"][1] - bounds["longitude"][0]) / resolution - 1.0e-9))
+    lat = bounds["latitude"][0] + (np.arange(lat_count) + 0.5) * resolution
+    lon = bounds["longitude"][0] + (np.arange(lon_count) + 0.5) * resolution
     return xr.Dataset({SCIENCE_VARIABLE: (("time", "lat", "lon"), np.empty((0, len(lat), len(lon))))}, coords={"time": [], "lat": lat, "lon": lon})
 
 

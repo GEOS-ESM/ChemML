@@ -49,11 +49,41 @@ def test_tempo_o3_preprocessor_selects_qc_valid_layer_24(tmp_path: Path) -> None
     _cached_dataset("2026-05-01T17:03:00Z").to_netcdf(path)
     result = TempoO3ProfilePreprocessor().preprocess(DatasetBundle("TEMPO_O3", [path], {}), _configuration(tmp_path))
 
-    assert result.data.sizes == {"time": 1, "lat": 2, "lon": 2}
+    assert result.data.sizes == {"time": 1, "lat": 3, "lon": 3}
     assert result.data.time.values[0] == np.datetime64("2026-05-01T17:30:00")
     assert result.data["ozone_profile_layer_24"].sel(lat=33.02, lon=-84.98).item() == 1.0
     assert int(result.data["ozone_profile_layer_24"].notnull().sum()) == 1
     assert result.data["valid_pixel_count"].item() == 1
+
+
+def test_tempo_o3_preprocessor_collapses_duplicate_source_axes(tmp_path: Path) -> None:
+    values = np.arange(16.0).reshape(1, 4, 4)
+    duplicate_axes = xr.Dataset(
+        {
+            "ozone_profile_layer_24": (("time", "latitude", "longitude"), values),
+            "eff_cloud_fraction": (("time", "latitude", "longitude"), np.zeros_like(values)),
+            "solar_zenith_angle": (("time", "latitude", "longitude"), np.full_like(values, 20.0)),
+            "viewing_zenith_angle": (("time", "latitude", "longitude"), np.full_like(values, 20.0)),
+        },
+        coords={
+            "time": [0],
+            "latitude": [33.02, 33.02, 33.06, 33.06],
+            "longitude": [-84.98, -84.98, -84.94, -84.94],
+        },
+        attrs={"time_coverage_start": "2026-05-01T17:03:00Z"},
+    )
+    path = tmp_path / "duplicate_axes.nc"
+    duplicate_axes.to_netcdf(path)
+
+    result = TempoO3ProfilePreprocessor().preprocess(
+        DatasetBundle("TEMPO_O3", [path], {}), _configuration(tmp_path)
+    )
+
+    assert result.data.sizes == {"time": 1, "lat": 3, "lon": 3}
+    assert result.data.lat.values.tolist() == [33.02, 33.06, 33.1]
+    assert result.data.lon.values.tolist() == [-84.98, -84.94, -84.9]
+    assert int(result.data["ozone_profile_layer_24"].notnull().sum()) == 4
+    assert result.data["valid_pixel_count"].item() == 4
 
 
 def test_tempo_o3_preprocessor_supports_multiple_configured_layers(tmp_path: Path) -> None:
