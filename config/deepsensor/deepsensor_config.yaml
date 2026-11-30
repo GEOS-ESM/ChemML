@@ -13,6 +13,11 @@ data_processor:
     GEMS: "positive_semidefinite"
     GCAS: "positive_semidefinite"
     land_cover: "min_max"
+    TEMPO_NO2: "positive_semidefinite"
+    TEMPO_O3: "positive_semidefinite"
+    PACE: "positive_semidefinite"
+    VIIRS: "positive_semidefinite"
+    GOES-ABI: "positive_semidefinite"
 
 task_loader:
   context_sampling: "all"

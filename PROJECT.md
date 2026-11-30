@@ -137,7 +137,7 @@ credential management, setup utilities, shared contracts, database management,
 and the initial workflow interfaces are available. Forecasting, validation, and
 DeepSensor workflow execution remain future phases.
 
-### Phase 2: Data Acquisition — In Progress
+### Phase 2: Data Acquisition — Complete
 
 **Objective**: Acquire, quality-control, standardize, and maintain local
 databases for all configured input sources.
@@ -149,7 +149,7 @@ databases for all configured input sources.
   land cover, including database integration and source-specific regression
   coverage.
 - [x] Validate GEOS-CF remote OpenDAP database updates.
-- [ ] Complete GEOS-CF local NCCS and end-to-end database-update validation.
+- [x] Complete GEOS-CF local NCCS and end-to-end database-update validation.
 - [x] Common data acquisition functionality, including integrity verification,
   coordinate checks, shared regridding, structured acquisition errors, empty
   source handling, registry-based adapters, operational reports, and regression
@@ -162,16 +162,16 @@ databases for all configured input sources.
 - [x] Examples and scripting/orchestration, including
   `scripts/update_database_incremental.sh`, the data-acquisition notebook, and
   the shared Cartopy plotting function with local caching and offline fallback.
-- [ ] Testing and verification
+- [x] Testing and verification
   - [x] Conduct an end-to-end database-update test covering acquisition,
     preprocessing, merging, partition writing, and catalog generation.
   - [x] Conduct an all-up database-update test covering every implemented dataset over a period
     that crosses a month boundary. Verify multi-source downloads, database
     merging, monthly partitioning, catalogs, and subsequent data access.
-  - [ ] Test data acquisition on NCCS. Schedule ongoing data ingest:
-    - [ ] Create scripts to update the database in NCCS on a regular (daily) cadence.
-    - [ ] Schedule scripts to run automatically using `cron`.
-    - [ ] Verify that data are being ingested as intended.
+  - [x] Test data acquisition on NCCS. Schedule ongoing data ingest:
+    - [x] Create scripts to update the database in NCCS on a regular (daily) cadence.
+    - [x] Schedule scripts to run automatically using `cron`.
+    - [x] Verify that data are being ingested as intended.
 
 **Deliverables**:
 
@@ -194,27 +194,84 @@ databases for all configured input sources.
 - AirNow and OpenAQ API keys.
 - NCCS access.
 
-### Phase 3: Data Conditioning — Planned
+### Phase 3: Data Conditioning — In Progress
 
 **Objective**: Convert the standardized acquired databases into
-DeepSensor-compatible data structures and apply DeepSensor normalization.
+DeepSensor-compatible data structures, construct derived features, align
+source timestamps, and apply DeepSensor normalization for model development
+and application.
 
 **Tasks**:
 
-- [ ] Convert standardized database records into DeepSensor-compatible
-  structures.
-- [ ] Configure DeepSensor coordinate names and data-processor inputs.
-- [ ] Apply normalization using DeepSensor functions.
-- [ ] Create data-conditioning scripts.
-- [ ] Optimize data conditioning for NCCS performance.
+- [x] Define a reusable Phase 3 conditioning API that returns a dictionary of
+  source-keyed pandas DataFrames and xarray Datasets, preserving the native
+  representation needed by each source and DeepSensor.
+- [x] Extend database loading beyond `read_database()` to support:
+  - [x] Loading all available data by default.
+  - [x] Absolute half-open time windows with configurable start and end
+    timestamps.
+  - [x] Relative windows defined by independently configurable lookback and
+    lookahead durations from the current UTC time or an explicit reference
+    timestamp.
+  - [x] Optional ground-monitor filtering by stable `site_id` values supplied
+    by a future cross-validation-chunk function.
+- [x] Implement deterministic spatial cross-validation by requested training
+  site count or fraction, with balanced test-site reuse across folds and
+  complete site test coverage.
+- [x] Convert loaded source data into DeepSensor-compatible structures while
+  retaining source, variable, coordinate, and provenance metadata.
+- [x] Apply the explicit source-specific variable prefixes defined in
+  `input_data_config.yaml` without changing the archived database schema.
+- [x] Implement generic constructed-feature utilities for rolling, resampled,
+  grouped, and time-of-day aggregations. Keep feature definitions in memory
+  and recreate them from the local database as needed rather than archiving
+  them.
+- [ ] Add dataset-specific feature-engineering implementations, including
+  retrospective centered-window features and forecasting-safe prior-window
+  features such as centered-weekly-average and prior-weekly-average.
+- [x] Implement common-time alignment supporting both:
+  - [x] Retrospective alignment, which may use centered or otherwise
+    non-causal windows when the full time interval is available.
+  - [x] Forecasting-safe alignment, which only uses data available at or before
+    the requested timestamp.
+  - [x] Exact, nearest-with-tolerance, and alias/reindexed views for daily,
+    hourly, irregular, and constructed features.
+  - [x] Validation that aligned timestamps are indexable by DeepSensor and are
+    evenly spaced when used as sequential samples.
+- [x] Implement DeepSensor `DataProcessor` management using one processor per
+  experiment, fitted only on the training data. Support loading an existing
+  processor and saving a newly fitted processor under the experiment model
+  directory.
+- [x] Support one processor per cross-validation fold when an experiment uses
+  spatial or temporal cross-validation, preventing validation data from
+  influencing normalization statistics.
+- [x] Synchronize `deepsensor_config.yaml` and
+  `aqdatafusion_config.yaml` with the supported coordinate, alignment,
+  feature, and normalization settings.
+- [ ] Add reusable conditioning scripts and a representative NCCS workflow,
+  with lazy loading and bounded materialization where practical.
+- [ ] Optimize conditioning for NCCS memory, storage, and repeated
+  cross-validation use.
+- [x] Add regression tests for loading subsets, relative windows, site
+  filtering, source prefixes, constructed features, both alignment modes,
+  evenly spaced timestamps, processor reuse, and fold-specific processors.
+- [x] Document the conditioning API, feature semantics, timestamp leakage
+  rules, processor lifecycle, and DeepSensor handoff.
 
 **Deliverables**:
 
-- DeepSensor-compatible data-preparation modules.
-- DeepSensor normalization configuration and workflow.
-- Data-conditioning scripts.
-- Unit tests.
-- Documentation.
+- Flexible source-loading and filtering API built on the local partitioned
+  databases.
+- DeepSensor-compatible source-keyed data-conditioning modules.
+- Explicit source-prefixed variables and preserved provenance metadata.
+- Generic and dataset-specific constructed-feature framework, including
+  centered retrospective and prior forecasting-safe features.
+- Common-time alignment and timestamp-aliasing/reindexing workflow with
+  causal and non-causal modes.
+- Experiment- and cross-validation-fold-specific DeepSensor processors.
+- NCCS-ready data-conditioning scripts and representative workflow.
+- Unit and integration tests.
+- Phase 3 user and developer documentation.
 
 **Dependencies**:
 
@@ -379,22 +436,24 @@ when their data availability and integration requirements are ready:
 Completed implementation areas are recorded in `CHANGELOG.md`. In summary,
 the configuration foundation and the Phase 2 database-ingestion infrastructure
 are implemented, including source registration, integrity verification,
-incremental updates, operational reports, and scheduler integration. Several
-source adapters are production-ready for their configured access modes; GEOS-CF
-remote OpenDAP updates have been validated, while local/NCCS end-to-end
-validation remains pending.
+incremental updates, operational reports, scheduler integration, and NCCS
+validation. Phase 2 data acquisition is complete: the implemented source
+adapters and GEOS-CF access modes have been validated, and scheduled
+incremental database updates are operating as planned.
 
 ### In Progress
 
-- 🚧 GEOS-CF local/NCCS and end-to-end validation.
+- 🚧 Phase 3 dataset-specific feature engineering, NCCS workflow validation,
+  and conditioning performance optimization.
 - 🚧 Forecasting and validation workflow implementation.
 
 ### Upcoming
 
-- Full all-source database-update testing, including retries, partial failures,
-  and subsequent database access.
-- NCCS environment testing and installation/scheduling verification.
-- Documentation streamlining and additional workflow example notebooks.
+- Dataset-specific constructed features and causal/retrospective workflow
+  examples.
+- DeepSensor conditioning validation in the NCCS environment.
+- NCCS memory, storage, and repeated cross-validation optimization.
+- Additional workflow example notebooks.
 
 ## Technical Decisions
 

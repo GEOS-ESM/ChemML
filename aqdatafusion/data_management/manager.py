@@ -15,6 +15,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import numpy as np
 
 from aqdatafusion.contracts import DataRequest, DatasetBundle
 from aqdatafusion.data_acquisition.base import UnavailableDataSource
@@ -224,7 +225,19 @@ class DatabaseManager:
             expected_times=expected_times,
         )
 
-    def _read_database(self, source_key: str, source: Mapping[str, Any]) -> Any:
+    def _read_database(
+        self,
+        source_key: str,
+        source: Mapping[str, Any],
+        *,
+        start_time: Any = None,
+        end_time: Any = None,
+        reference_time: Any = None,
+        lookback: Any = None,
+        lookahead: Any = None,
+        variables: Optional[Sequence[str]] = None,
+        site_ids: Optional[Sequence[str]] = None,
+    ) -> Any:
         directory = self._source_directory(source_key)
         storage = source.get("storage", {})
         file_format = storage.get("format", "netcdf")
@@ -257,25 +270,217 @@ class DatabaseManager:
                     ) from error
                 frames.append(frame)
             combined = pd.concat(frames, ignore_index=True)
-            return self._normalize_site_ids(combined, source)
+            combined = self._normalize_site_ids(combined, source)
+            return self._select_dataframe(
+                combined,
+                source,
+                start_time=start_time,
+                end_time=end_time,
+                reference_time=reference_time,
+                lookback=lookback,
+                lookahead=lookahead,
+                variables=variables,
+                site_ids=site_ids,
+            )
         import xarray as xr
 
-        return xr.open_mfdataset(files, combine="by_coords")
+        dataset = xr.open_mfdataset(files, combine="by_coords")
+        dataset = self._select_xarray(
+            dataset,
+            source,
+            start_time=start_time,
+            end_time=end_time,
+            reference_time=reference_time,
+            lookback=lookback,
+            lookahead=lookahead,
+            variables=variables,
+        )
+        if site_ids is not None:
+            raise ValueError(
+                f"site_ids filtering is only supported for point source {source_key!r}"
+            )
+        return dataset
 
-    def read_database(self, source_key: str) -> Any:
+    def read_database(
+        self,
+        source_key: str,
+        *,
+        start_time: Any = None,
+        end_time: Any = None,
+        reference_time: Any = None,
+        lookback: Any = None,
+        lookahead: Any = None,
+        variables: Optional[Sequence[str]] = None,
+        site_ids: Optional[Sequence[str]] = None,
+    ) -> Any:
         """Read the current on-disk database for one configured source.
 
         Point-monitor databases are returned as a :class:`pandas.DataFrame`;
         gridded databases are returned as an lazily opened
         :class:`xarray.Dataset`.  An empty DataFrame or ``None`` is returned
         when no database files exist yet.  Callers are responsible for closing
-        an xarray Dataset when it is no longer needed.
+        an xarray Dataset when it is no longer needed.  With no selection
+        arguments, all available data are returned.  Explicit time windows are
+        half-open: ``start_time <= time < end_time``.  Relative windows use
+        ``reference_time`` or the current UTC time when it is omitted.
         """
 
         configured = self.configuration.get("input_data", {}).get("datasets", {})
         if source_key not in configured:
             raise KeyError(f"no input-data configuration exists for {source_key}")
-        return self._read_database(source_key, configured[source_key])
+        return self._read_database(
+            source_key,
+            configured[source_key],
+            start_time=start_time,
+            end_time=end_time,
+            reference_time=reference_time,
+            lookback=lookback,
+            lookahead=lookahead,
+            variables=variables,
+            site_ids=site_ids,
+        )
+
+    def read_databases(
+        self,
+        source_keys: Optional[Sequence[str]] = None,
+        **selection: Any,
+    ) -> Dict[str, Any]:
+        """Read multiple configured sources into a source-keyed dictionary.
+
+        When ``source_keys`` is omitted, sources enabled in the resolved
+        ``aqdatafusion.inputs`` configuration are selected.  Selection
+        arguments are forwarded to :meth:`read_database` for every source.
+        """
+
+        configured = self.configuration.get("input_data", {}).get("datasets", {})
+        if source_keys is None:
+            enabled = self.configuration.get("aqdatafusion", {}).get("inputs", {})
+            source_keys = [
+                source_key
+                for source_key in configured
+                if enabled.get(source_key, {}).get("enabled", False)
+            ]
+        return {
+            source_key: self.read_database(source_key, **selection)
+            for source_key in source_keys
+        }
+
+    @staticmethod
+    def _selection_window(
+        *,
+        start_time: Any,
+        end_time: Any,
+        reference_time: Any,
+        lookback: Any,
+        lookahead: Any,
+    ) -> tuple[Optional[pd.Timestamp], Optional[pd.Timestamp]]:
+        relative = lookback is not None or lookahead is not None
+        if relative and (start_time is not None or end_time is not None):
+            raise ValueError(
+                "absolute and relative time-window arguments cannot be combined"
+            )
+        if relative:
+            reference = _utc(reference_time or pd.Timestamp.now(tz="UTC"))
+            before = pd.Timedelta(lookback or 0)
+            after = pd.Timedelta(lookahead or 0)
+            start = reference - before
+            end = reference + after
+        else:
+            start = _utc(start_time) if start_time is not None else None
+            end = _utc(end_time) if end_time is not None else None
+        if start is not None and end is not None and start >= end:
+            raise ValueError("time-window start_time must be earlier than end_time")
+        return start, end
+
+    def _select_dataframe(
+        self,
+        data: pd.DataFrame,
+        source: Mapping[str, Any],
+        *,
+        start_time: Any,
+        end_time: Any,
+        reference_time: Any,
+        lookback: Any,
+        lookahead: Any,
+        variables: Optional[Sequence[str]],
+        site_ids: Optional[Sequence[str]],
+    ) -> pd.DataFrame:
+        start, end = self._selection_window(
+            start_time=start_time,
+            end_time=end_time,
+            reference_time=reference_time,
+            lookback=lookback,
+            lookahead=lookahead,
+        )
+        result = data
+        time_name = source.get("coordinate_names", {}).get("time", "time")
+        if time_name in result.columns:
+            result = result.copy()
+            result[time_name] = pd.to_datetime(result[time_name], utc=True)
+        if start is not None or end is not None:
+            times = result[time_name]
+            mask = pd.Series(True, index=result.index)
+            if start is not None:
+                mask &= times >= start
+            if end is not None:
+                mask &= times < end
+            result = result.loc[mask]
+        if site_ids is not None:
+            site_name = self._site_id_name(source)
+            if site_name is None or site_name not in result.columns:
+                raise ValueError("site_ids filtering requires a configured site_id column")
+            requested = {str(value) for value in site_ids}
+            result = result[result[site_name].astype("string").isin(requested)]
+        if variables is not None:
+            coordinate_names = source.get("coordinate_names", {})
+            required = [
+                time_name,
+                *([source.get("site_id")] if source.get("site_id") else []),
+                coordinate_names.get("latitude", "lat"),
+                coordinate_names.get("longitude", "lon"),
+            ]
+            keep = list(dict.fromkeys(required + list(variables)))
+            missing = [name for name in keep if name not in result.columns]
+            if missing:
+                raise KeyError(f"requested columns are not present: {missing}")
+            result = result[keep]
+        return result.reset_index(drop=True)
+
+    def _select_xarray(
+        self,
+        data: Any,
+        source: Mapping[str, Any],
+        *,
+        start_time: Any,
+        end_time: Any,
+        reference_time: Any,
+        lookback: Any,
+        lookahead: Any,
+        variables: Optional[Sequence[str]],
+    ) -> Any:
+        start, end = self._selection_window(
+            start_time=start_time,
+            end_time=end_time,
+            reference_time=reference_time,
+            lookback=lookback,
+            lookahead=lookahead,
+        )
+        time_name = source.get("coordinate_names", {}).get("time", "time")
+        result = data
+        if start is not None or end is not None:
+            timestamps = pd.to_datetime(result[time_name].values, utc=True)
+            mask = np.ones(len(timestamps), dtype=bool)
+            if start is not None:
+                mask &= timestamps >= start
+            if end is not None:
+                mask &= timestamps < end
+            result = result.isel({time_name: mask})
+        if variables is not None:
+            missing = [name for name in variables if name not in result.data_vars]
+            if missing:
+                raise KeyError(f"requested variables are not present: {missing}")
+            result = result[list(variables)]
+        return result
 
     def _observed_times(self, data: Any, source: Mapping[str, Any]) -> pd.DatetimeIndex:
         time_name = source.get("coordinate_names", {}).get("time", "time")

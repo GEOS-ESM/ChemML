@@ -4,6 +4,7 @@ datasets:
   ground_monitors:
     source_key: "ground_monitors"
     file_template: "{provider}_{region_code}_{month_string}_point_h.csv"
+    variable_prefix: "ground_monitors_"
     variables: ["site_id", "lat", "lon", "time", "PM2.5", "NO2", "O3", "CO", "SO2", "PM10"]
     site_id: "site_id"
     site_coordinate_tolerance: 1.0e-6
@@ -63,6 +64,7 @@ datasets:
   TROPOMI:
     source_key: "TROPOMI"
     file_template: "TROPOMI_{region_code}_{month_string}_grid_005_d.nc"
+    variable_prefix: "TROPOMI_"
     variables: ["tropospheric_no2_column", "total_o3_column"]
     coordinate_names: {latitude: "lat", longitude: "lon", time: "time"}
     time: {type: "datetime", frequency: "1D", aggregation: "daily_mean", alignment: "calendar_days", tolerance: "12h", timestamp_convention: "valid_data_center_hour", availability: {mode: "continuous"}}
@@ -98,6 +100,7 @@ datasets:
   TEMPO_NO2:
     source_key: "TEMPO_NO2"
     file_template: "TEMPO_NO2_{region_code}_{month_string}_grid_002_h.nc"
+    variable_prefix: "TEMPO_NO2_"
     variables: ["vertical_column_troposphere"]
     coordinate_names: {latitude: "lat", longitude: "lon", time: "time"}
     time:
@@ -115,6 +118,7 @@ datasets:
   TEMPO_O3:
     source_key: "TEMPO_O3"
     file_template: "TEMPO_O3_{region_code}_{month_string}_grid_004_h.nc"
+    variable_prefix: "TEMPO_O3_"
     variables: ["ozone_profile_layer_24"]  # Derived variables follow profile_layers below.
     # Profile names are 1-indexed; the source file's layer dimension is 0-indexed.
     # Layer 24 is the lowest atmospheric layer (approximately 0-2 km).
@@ -153,7 +157,7 @@ datasets:
     source_key: "land_cover"
     file_template: "MCD12Q1_{region_code}_{year_string}_grid_0005_a.nc"
     variables: ["LC_Type1"]
-    variable_prefix: "MCD12Q1_"
+    variable_prefix: "land_cover_"
     coordinate_names: {latitude: "lat", longitude: "lon", time: "time"}
     time: {type: "year", aggregation: "reference_year", alignment: "reference_year", timestamp_convention: "year_start", availability: {mode: "yearly"}}
     quality_control:
@@ -173,6 +177,7 @@ datasets:
   PACE:
     source_key: "PACE"
     file_template: "PACE_{region_code}_{month_string}_grid_002_d.nc"
+    variable_prefix: "PACE_"
     variables: ["total_column_no2", "total_column_o3"]
     coordinate_names: {latitude: "lat", longitude: "lon", time: "time"}
     time: {type: "datetime", frequency: "1D", aggregation: "daily_mean", alignment: "calendar_days", tolerance: "12h", timestamp_convention: "valid_data_center_hour", availability: {mode: "continuous"}}
@@ -187,6 +192,7 @@ datasets:
   VIIRS:
     source_key: "VIIRS"
     file_template: "VIIRS_{region_code}_{month_string}_grid_001_d.nc"
+    variable_prefix: "VIIRS_"
     variables: ["optical_depth_055"]
     coordinate_names: {latitude: "lat", longitude: "lon", time: "time"}
     time: {type: "datetime", frequency: "1D", aggregation: "daily_mean", alignment: "calendar_days", tolerance: "12h", timestamp_convention: "valid_data_center_hour", availability: {mode: "continuous"}}
@@ -203,6 +209,7 @@ datasets:
   GOES-ABI:
     source_key: "GOES-ABI"
     file_template: "GOES_ABI_{region_code}_{month_string}_grid_0025_h.nc"
+    variable_prefix: "GOES-ABI_"
     variables: ["aod550"]
     coordinate_names: {latitude: "lat", longitude: "lon", time: "time"}
     time: {type: "datetime", frequency: "1h", aggregation: "hourly_mean", alignment: "reference_times", tolerance: "30m", timestamp_convention: "center", availability: {mode: "continuous"}}

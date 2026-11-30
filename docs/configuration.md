@@ -163,6 +163,10 @@ semantics are described in [docs/user_guide.md](user_guide.md).
 
 `config/aqdatafusion/aqdatafusion_config.yaml` selects inputs and owns forecast behavior. Its current settings include:
 
+- `workflow.mode`, which controls Phase 3 timestamp alignment. The default
+  `retrospective` mode permits nearest observations within the configured
+  tolerance; `forecasting` uses only observations available at or before each
+  target timestamp.
 - Enabled input categories and whether ground monitors are used as context.
 - The ground-monitor training fraction.
 - Forecast lead times of 1, 3, 6, 12, 24, 48, and 72 hours.
@@ -188,11 +192,16 @@ This file should be kept synchronized with the forecasting implementation as its
 `config/deepsensor/deepsensor_config.yaml` owns DeepSensor/PyTorch settings:
 
 - ConvNP model architecture and U-Net channel sizes.
-- Data-processor coordinate names and normalization methods.
+- Data-processor coordinate names and per-source normalization methods used by
+  the Phase 3 conditioning workflow.
 - Task-loader context and target sampling.
 - Learning rate, maximum epochs, task stride, and best-model saving.
 
-The file is an initial draft and should be revisited during Phase 4 when the DeepSensor wrapper, training, inference, and model-versioning systems are implemented.
+The Phase 3 workflow fits a processor on training data only, saves it under the
+configured experiment model directory, and reuses it for testing data. When
+cross-validation is requested, processors are identified by fold. The file
+will be extended during Phase 4 as the DeepSensor wrapper, training, inference,
+and model-versioning systems are implemented.
 
 ## Validation configuration
 

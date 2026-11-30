@@ -3,6 +3,11 @@
 logging:
   prefix: "aqdatafusion"
 
+workflow:
+  # Controls timestamp alignment for model-facing conditioning. Retrospective
+  # alignment may use nearest observations; forecasting alignment is causal.
+  mode: "retrospective"
+
 inputs:
   ground_monitors:
     enabled: true

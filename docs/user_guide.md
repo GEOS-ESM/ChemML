@@ -248,6 +248,56 @@ available. The introductory
 bounded updates, database summaries, maps, timestamp comparisons, and time
 series.
 
+### Prepare training and testing data for DeepSensor
+
+The Phase 3 conditioning workflow loads the selected local database sources,
+creates a common half-hour-centered hourly timeline, applies source prefixes,
+aggregates higher-frequency data, aligns each source, and fits or loads a
+DeepSensor `DataProcessor` using the training partition only. The processor is
+then applied to the testing partition:
+
+```python
+from aqdatafusion.config_management.configuration import load_configuration
+from aqdatafusion.data_management import DatabaseManager
+from aqdatafusion.data_conditioning import prepare_training_testing_data
+
+configuration = load_configuration("config/default_config.yaml")
+manager = DatabaseManager(configuration)
+
+result = prepare_training_testing_data(
+    manager,
+    start_time="2026-01-01T00:00:00Z",
+    end_time="2026-02-01T00:00:00Z",
+    temporal_split=True,             # default 70/30 time split
+    train_before_split=True,
+    spatial_training_sites=0.75,     # train on 75% of monitor sites
+    spatial_folds=4,
+    spatial_fold=0,
+)
+
+training = result.training
+testing = result.testing
+processor = result.processor
+```
+
+`training` and `testing` are source-keyed dictionaries containing the
+normalized pandas or xarray objects. The corresponding unnormalized objects
+are available as `result.raw_training` and `result.raw_testing`; split and
+alignment details are in `result.metadata`. With no temporal or spatial split
+arguments, both partitions contain all aligned data. Temporal data can instead
+be split at an explicit `temporal_split_time`, or every n-th timestamp can be
+held out with `temporal_folds` and `temporal_fold`. Set `train_before_split` to
+`False` to train on the period after an explicit split.
+
+Spatial cross-validation accepts a training site count (for example, `5`), a
+fraction (`0.75`), or a percentage string (`"75%"`). The fold assignment is
+deterministic, covers every site in testing at least once, and balances site
+reuse when more folds are requested than are needed for complete coverage.
+The alignment mode defaults to `retrospective`; set `workflow.mode` to
+`forecasting` in `config/aqdatafusion/aqdatafusion_config.yaml` for causal
+prior-value matching. Use `load_and_align_sources()` directly when
+normalization and train/test splitting are not needed.
+
 For a scheduled rolling update, call `run_incremental_database_update()`:
 
 ```python
@@ -316,10 +366,12 @@ evaluation yet.
 
 ## Current limitations
 
-The current operational workflow covers configuration and input-data database
-updates. DeepSensor conditioning, model training, forecasting, and validation
-are not yet implemented. See [PROJECT.md](../PROJECT.md) for implementation-
-testing status and remaining validation work.
+The local database loading, common-time alignment, train/test splitting, and
+DeepSensor processor workflow are implemented. Dataset-specific constructed
+features, the DeepSensor model-training and forecasting pipeline, and full
+NCCS workflow optimization remain under development. See
+[PROJECT.md](../PROJECT.md) for implementation-testing status and remaining
+work.
 
 ## Tests
 
