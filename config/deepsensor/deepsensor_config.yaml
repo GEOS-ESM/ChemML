@@ -3,6 +3,16 @@
 model:
   architecture: "ConvNP"
   unet_channels: [32, 32, 32, 32, 32]
+  internal_density: 125
+  likelihood: "cnp"
+  conv_arch: "unet"
+  unet_kernels: 3
+  unet_resize_convs: true
+  unet_resize_conv_interp_method: "bilinear"
+  num_basis_functions: 64
+  dim_lv: 0
+  encoder_scales_learnable: true
+  decoder_scale_learnable: true
 
 data_processor:
   coordinate_names: ["lat", "lon"]
@@ -27,6 +37,6 @@ task_loader:
 
 training:
   learning_rate: 0.00005
-  maximum_epochs: 100
+  maximum_epochs: 200
   training_task_stride: 7
   save_best_model: true

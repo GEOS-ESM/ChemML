@@ -8,7 +8,7 @@ loads and validates the selected configuration and returns a status summary.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Union
+from typing import Any, Dict, Mapping, Optional, Sequence, Union
 
 from aqdatafusion.config_management.configuration import (
     ConfigurationError,
@@ -28,6 +28,11 @@ def run_aqdatafusion(
     source_keys: Optional[Sequence[str]] = None,
     conflict_policy: str = "fill_missing",
     override: bool = False,
+    cv_strategy: Optional[Mapping[str, Any]] = None,
+    force_fit: bool = False,
+    training_options: Optional[Mapping[str, Any]] = None,
+    evaluation_options: Optional[Mapping[str, Any]] = None,
+    application_options: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Run the currently implemented portion of the AQ-data-fusion workflow.
 
@@ -44,9 +49,17 @@ def run_aqdatafusion(
     mode:
         ``"forecast"`` preserves the configuration-only runner; use
         ``"database_update"`` for an explicit interval or
-        ``"incremental_database_update"`` for the configured rolling window.
+        ``"incremental_database_update"`` for the configured rolling window;
+        use ``"model_training"`` for retrospective ConvNP training, or
+        ``"model_evaluation"`` to apply a saved fold model, or
+        ``"model_application"`` to produce gridded NetCDF predictions.
     start_time, end_time, source_keys, conflict_policy, override:
         Options passed to database-update mode.
+    cv_strategy:
+        Optional mapping describing temporal and spatial retrospective splits
+        for model-training mode.
+    force_fit, training_options:
+        Processor and ConvNP training options for model-training mode.
 
     Returns
     -------
@@ -56,21 +69,37 @@ def run_aqdatafusion(
         rather than raised so callers can handle run status uniformly.
     """
 
-    if mode not in {"forecast", "database_update", "incremental_database_update"}:
+    if mode not in {
+        "forecast",
+        "database_update",
+        "incremental_database_update",
+        "model_training",
+        "model_evaluation",
+        "model_application",
+    }:
         return {
             "status": "invalid_mode",
             "message": f"Unsupported AQ-data-fusion mode: {mode!r}.",
             "configuration": None,
             "warnings": [],
             "errors": [
-                "mode must be 'forecast', 'database_update', or "
-                "'incremental_database_update'"
+                "mode must be 'forecast', 'database_update', "
+                "'incremental_database_update', 'model_training', or "
+                "'model_evaluation', or 'model_application'"
             ],
         }
     if mode == "database_update" and (start_time is None or end_time is None):
         return {
             "status": "database_update_failed",
             "message": "Database-update mode requires start_time and end_time.",
+            "configuration": None,
+            "warnings": [],
+            "errors": ["start_time and end_time are required"],
+        }
+    if mode in {"model_training", "model_evaluation", "model_application"} and (start_time is None or end_time is None):
+        return {
+            "status": f"{mode}_failed",
+            "message": f"{mode} requires start_time and end_time.",
             "configuration": None,
             "warnings": [],
             "errors": ["start_time and end_time are required"],
@@ -180,6 +209,92 @@ def run_aqdatafusion(
             "configuration": configuration,
             "warnings": configuration.get("warnings", []) + report.get("warnings", []),
             "report": report,
+            **({"credentials": credential_check} if credential_check is not None else {}),
+        }
+
+    if mode == "model_training":
+        from aqdatafusion.orchestration import run_model_training
+
+        try:
+            training_result = run_model_training(
+                configuration,
+                start_time,
+                end_time,
+                source_keys=source_keys,
+                cv_strategy=cv_strategy,
+                force_fit=force_fit,
+                training_options=training_options,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError) as error:
+            return {
+                "status": "model_training_failed",
+                "message": "The retrospective model-training workflow failed.",
+                "configuration": configuration,
+                "warnings": configuration.get("warnings", []),
+                "errors": [str(error)],
+                **({"credentials": credential_check} if credential_check is not None else {}),
+            }
+        return {
+            **training_result,
+            "configuration": configuration,
+            "warnings": configuration.get("warnings", []),
+            **({"credentials": credential_check} if credential_check is not None else {}),
+        }
+
+    if mode == "model_evaluation":
+        from aqdatafusion.orchestration import run_model_evaluation
+
+        try:
+            evaluation_result = run_model_evaluation(
+                configuration,
+                start_time,
+                end_time,
+                source_keys=source_keys,
+                cv_strategy=cv_strategy,
+                force_fit=force_fit,
+                evaluation_options=evaluation_options,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError) as error:
+            return {
+                "status": "model_evaluation_failed",
+                "message": "The retrospective model-evaluation workflow failed.",
+                "configuration": configuration,
+                "warnings": configuration.get("warnings", []),
+                "errors": [str(error)],
+                **({"credentials": credential_check} if credential_check is not None else {}),
+            }
+        return {
+            **evaluation_result,
+            "configuration": configuration,
+            "warnings": configuration.get("warnings", []),
+            **({"credentials": credential_check} if credential_check is not None else {}),
+        }
+
+    if mode == "model_application":
+        from aqdatafusion.orchestration import run_model_application
+
+        try:
+            application_result = run_model_application(
+                configuration,
+                start_time,
+                end_time,
+                source_keys=source_keys,
+                cv_strategy=cv_strategy,
+                application_options=application_options,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError) as error:
+            return {
+                "status": "model_application_failed",
+                "message": "The retrospective model-application workflow failed.",
+                "configuration": configuration,
+                "warnings": configuration.get("warnings", []),
+                "errors": [str(error)],
+                **({"credentials": credential_check} if credential_check is not None else {}),
+            }
+        return {
+            **application_result,
+            "configuration": configuration,
+            "warnings": configuration.get("warnings", []),
             **({"credentials": credential_check} if credential_check is not None else {}),
         }
 

@@ -21,9 +21,11 @@ class TrainingTestingData:
 
     training: dict[str, Any]
     testing: dict[str, Any]
+    testing_context: dict[str, Any]
     processor: Any
     raw_training: dict[str, Any]
     raw_testing: dict[str, Any]
+    raw_testing_context: dict[str, Any]
     metadata: dict[str, Any]
 
 
@@ -92,6 +94,21 @@ def prepare_training_testing_data(
     raw_testing = _subset_sources(
         aligned, manager.configuration, temporal_test, spatial_test
     )
+    raw_testing_context = {}
+    if _ground_monitors_are_context(manager.configuration) and "ground_monitors" in aligned:
+        # DeepSensor's spatial-CV testing loader needs observations from the
+        # training sites at testing times as context, while its target contains
+        # the held-out sites at those same times.  This must be selected from
+        # the aligned data before the processor is fitted, then transformed by
+        # that processor below.
+        raw_testing_context = {
+            "ground_monitors": _subset_sources(
+                aligned,
+                manager.configuration,
+                temporal_test,
+                spatial_train,
+            )["ground_monitors"]
+        }
     feature_mode = mode or manager.configuration.get("aqdatafusion", {}).get(
         "workflow", {}
     ).get("mode", "retrospective")
@@ -122,18 +139,37 @@ def prepare_training_testing_data(
         force_fit=force_fit,
     )
     testing = processor_manager.transform(processor, raw_testing)
+    testing_context = processor_manager.transform(processor, raw_testing_context)
     return TrainingTestingData(
         training=training,
         testing=testing,
+        testing_context=testing_context,
         processor=processor,
         raw_training=raw_training,
         raw_testing=raw_testing,
+        raw_testing_context=raw_testing_context,
         metadata={
             "reference_times": reference,
             "temporal": temporal_metadata,
             "spatial": spatial_metadata,
             "processor_fold_id": processor_fold_id,
+            "testing_context": {
+                "source_keys": sorted(raw_testing_context),
+                "site_selection": "training_sites",
+                "time_selection": "testing_times",
+            },
         },
+    )
+
+
+def _ground_monitors_are_context(configuration: Mapping[str, Any]) -> bool:
+    """Return whether ground monitors are configured as model context."""
+
+    inputs = configuration.get("aqdatafusion", {}).get("inputs", {})
+    ground_settings = inputs.get("ground_monitors", {})
+    return bool(
+        ground_settings.get("enabled", True)
+        and ground_settings.get("use_as_context", False)
     )
 
 

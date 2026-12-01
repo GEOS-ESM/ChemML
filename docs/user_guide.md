@@ -94,6 +94,90 @@ rejects windows longer than 14 days. A cron or NCCS wrapper can invoke this
 mode at the desired cadence; the repository includes a Bash scheduler
 entry point described below.
 
+### Train a retrospective model through the runner
+
+`model_training` conditions an interval, builds the retrospective DeepSensor
+TaskLoaders, and trains one ConvNP model. Cross-validation is supplied as a
+dictionary; omitting it uses all selected data for both training and testing:
+
+```python
+result = run_aqdatafusion(
+    "config/testing_config.yaml",
+    mode="model_training",
+    start_time="2026-09-30T12:00:00Z",
+    end_time="2026-10-01T12:00:00Z",
+    source_keys=["ground_monitors", "GEOS-CF"],
+    cv_strategy={
+        "temporal": {
+            "type": "explicit_split",
+            "split_time": "2026-10-01T00:00:00Z",
+            "train_before": True,
+        },
+        "spatial": {"type": "kfold", "folds": 4, "fold": 0},
+    },
+    training_options={"epochs": 5},
+)
+```
+
+Supported temporal strategies are `explicit_split` and `kfold`; supported
+spatial strategies are `kfold` and `training_sites`. A fold index is required
+for fold-based strategies. The returned result retains the in-memory
+conditioning result, TaskLoader bundle, and training result. The processor and
+ConvNP model are saved under the configured experiment model directory with
+fold-specific names when a split is used.
+
+### Apply a trained model and save retrospective predictions
+
+`model_evaluation` reloads the fold-specific processor and model, constructs
+testing tasks, and writes a long-form CSV under the experiment validation
+directory. Rows contain UTC time, location, pollutant, truth, model mean, and
+model standard deviation. GEOS-CF and nearest-monitor retrospective baselines
+are included by default; posterior samples are optional:
+
+```python
+result = run_aqdatafusion(
+    "config/testing_config.yaml",
+    mode="model_evaluation",
+    start_time="2026-09-30T12:00:00Z",
+    end_time="2026-10-01T12:00:00Z",
+    source_keys=["ground_monitors", "GEOS-CF"],
+    cv_strategy={"spatial": {"type": "kfold", "folds": 4, "fold": 0}},
+    evaluation_options={"sample_posterior": True, "n_samples": 5, "seed": 0},
+)
+```
+
+Metric calculation and aggregation across completed folds belong to the later
+validation workflow. Forecasting baselines are deferred: future work must
+select the appropriate GEOS-CF lead day and use measurements no newer than the
+forecast zero-hour for nearest-monitor and monitor time-of-day baselines.
+
+### Apply a trained model to a gridded domain
+
+`model_application` applies a saved fold model to aligned context data and a
+regular latitude-longitude grid. The grid defaults to the region bounds and
+`output_grid.resolution_degrees`; options can override the bounds, frequency,
+output filename, and posterior sampling:
+
+```python
+result = run_aqdatafusion(
+    "config/testing_config.yaml",
+    mode="model_application",
+    start_time="2026-09-30T00:00:00Z",
+    end_time="2026-10-01T00:00:00Z",
+    cv_strategy={"spatial": {"type": "kfold", "folds": 4, "fold": 0}},
+    application_options={
+        "frequency": "1h",
+        "sample_posterior": True,
+        "n_samples": 5,
+        "filename": "atl_hourly_predictions.nc",
+    },
+)
+```
+
+The NetCDF file is saved under the experiment's fold-specific `forecasts`
+directory. It contains one time-varying gridded field for each pollutant's
+`*_mean`, `*_std`, and optional `*_sample_N` output.
+
 ## Update the input-data database
 
 Database updates use a half-open UTC interval, `[start_time, end_time)`. By
@@ -293,6 +377,11 @@ Spatial cross-validation accepts a training site count (for example, `5`), a
 fraction (`0.75`), or a percentage string (`"75%"`). The fold assignment is
 deterministic, covers every site in testing at least once, and balances site
 reuse when more folds are requested than are needed for complete coverage.
+When `ground_monitors.use_as_context` is enabled, `result.testing_context`
+contains the ground-monitor observations from the training sites at testing
+times. This is the context partition used by the retrospective DeepSensor
+testing loader; `result.raw_testing_context` provides its unnormalized form.
+It is transformed with the same processor fitted on the training partition.
 The alignment mode defaults to `retrospective`; set `workflow.mode` to
 `forecasting` in `config/aqdatafusion/aqdatafusion_config.yaml` for causal
 prior-value matching. Use `load_and_align_sources()` directly when
@@ -340,6 +429,53 @@ python scripts/condition_data.py \
 It prints a source summary and does not write conditioned datasets. Full
 retrospective training, testing, evaluation, and NCCS Slurm submission remain
 future workflow work.
+
+### Build retrospective DeepSensor task loaders
+
+Phase 4 provides a TaskLoader construction layer for the conditioned result:
+
+```python
+from aqdatafusion.data_conditioning import build_task_loaders
+
+loaders = build_task_loaders(result, configuration)
+```
+
+The target is one ground-monitor Dataset containing the configured output
+pollutants in their configured order. When `ground_monitors.use_as_context` is
+enabled, the same multi-pollutant Dataset is the first context set and is
+linked to the target with `(0, 0)`. Training uses `split` sampling for both
+linked monitor sets; testing uses training-site monitors at testing times as
+context and held-out monitors as targets, both with `all` sampling. Other
+available sources, including land cover, are added as context in their
+conditioned source order.
+
+Configured `time_of_day` and `day_of_week` features are represented as compact
+UTC cyclic sine/cosine auxiliary variables at the targets. They use a one-cell
+spatial auxiliary grid and are expanded by DeepSensor at sampled target
+locations, avoiding a full time-by-grid materialization.
+
+### Train a retrospective ConvNP
+
+The Phase 4 ConvNP wrapper consumes the conditioned data and TaskLoader bundle
+without persisting conditioned datasets:
+
+```python
+from aqdatafusion.forecasting import ConvNPWrapper
+
+model_runner = ConvNPWrapper(result.processor, loaders, configuration)
+training = model_runner.train(
+    training_dates=training_dates,
+    validation_dates=testing_dates,
+    model_directory="/path/to/experiment/model",
+)
+```
+
+Model and trainer imports are lazy. The configured default training stride
+selects one interleaved subset of tasks per epoch, matching the legacy runner;
+the complete task set is covered over a stride cycle. The best model is saved
+when `training.save_best_model` is enabled. Saved model directories contain
+the DeepSensor model configuration and weights; the DataProcessor continues
+to be managed separately by the Phase 3 processor lifecycle.
 
 The conditioning workflow adds source-prefixed derived features in memory.
 GEOS-CF receives `GEOS-CF_aod550`, the sum of its seven configured aerosol

@@ -110,6 +110,35 @@ def test_aqdatafusion_runner_reports_when_database_is_already_complete(monkeypat
     assert "no update was needed" in result["message"]
 
 
+def test_aqdatafusion_runner_supports_model_training_mode(monkeypatch) -> None:
+    calls = {}
+
+    def fake_model_training(configuration, start_time, end_time, **kwargs):
+        calls.update(
+            configuration=configuration,
+            start_time=start_time,
+            end_time=end_time,
+            kwargs=kwargs,
+        )
+        return {"status": "model_trained", "model_directory": "/tmp/model"}
+
+    monkeypatch.setattr("aqdatafusion.orchestration.run_model_training", fake_model_training)
+    result = run_aqdatafusion(
+        DEFAULT_CONFIGURATION,
+        mode="model_training",
+        start_time="2026-09-30T12:00:00Z",
+        end_time="2026-10-01T12:00:00Z",
+        source_keys=["ground_monitors", "GEOS-CF"],
+        cv_strategy={"spatial": {"type": "kfold", "folds": 4, "fold": 0}},
+        force_fit=True,
+    )
+
+    assert result["status"] == "model_trained"
+    assert calls["start_time"] == "2026-09-30T12:00:00Z"
+    assert calls["kwargs"]["cv_strategy"]["spatial"]["fold"] == 0
+    assert calls["kwargs"]["force_fit"] is True
+
+
 def test_resolve_experiment_name() -> None:
     configuration = load_configuration(DEFAULT_CONFIGURATION)
 

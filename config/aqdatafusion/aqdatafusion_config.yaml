@@ -43,6 +43,7 @@ feature_engineering:
   input_lags_hours: {}
   additional_features:
     - "time_of_day"
+    - "day_of_week"
 
 database:
   default_conflict_policy: "fill_missing"

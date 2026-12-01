@@ -112,7 +112,7 @@ not forgotten; the files do not yet exist:
 
 - [NCCS deployment reference](docs/nccs_deployment.md) — planned; file to be created.
 - [API reference](docs/api_reference.md) — planned; file to be created.
-- [Model-training example](docs/examples/02_model_training.ipynb) — planned; file to be created.
+- [Model-training example](docs/examples/02_model_training.ipynb) — retrospective training, evaluation, and gridded application walkthrough.
 - [Retrospective forecast example](docs/examples/03_retrospective_forecast.ipynb) — planned; file to be created.
 - [Real-time forecast example](docs/examples/04_realtime_forecast.ipynb) — planned; file to be created.
 - [Validation example](docs/examples/05_validation_analysis.ipynb) — planned; file to be created.

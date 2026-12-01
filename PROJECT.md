@@ -43,12 +43,11 @@ Implemented modes:
   interval, such as the previous day. This mode is intended for an external
   scheduler such as cron; the scheduler invokes the mode but remains separate
   from the workflow implementation.
+- `model_training`: condition a specified retrospective interval, apply an
+  optional spatial/temporal cross-validation split, and train one ConvNP fold.
 
 Planned modes:
 
-- `model_training`: train a new Deepsensor convolutional neural process (CNP)
-  using a configured time interval, input-source selection, and optional subset
-  of ground-monitor locations.
 - `model_evaluation`: load a trained CNP and apply it at designated target
   locations over a specified interval, producing predictions and comparison
   statistics where held-out observations are available.
@@ -289,32 +288,54 @@ and application.
 - Phase 2 completion.
 - Sample data from all sources.
 
-### Phase 4: Forecasting Model — Planned
+### Phase 4: Retrospective Data-Fusion Model — In Progress
 
-**Objective**: Implement a DeepSensor-based forecasting system.
+**Objective**: Implement a DeepSensor-based retrospective data-fusion model
+workflow first, then extend the model and workflow to operational forecasting.
+The retrospective workflow will train, evaluate, and apply models over
+historical intervals using causally appropriate data splits. Forecast lead
+selection, forecast-specific input handling, and real-time application are
+deferred until the retrospective implementation is validated.
 
 **Tasks**:
 
-- [ ] Create a DeepSensor wrapper for ConvNP.
-- [ ] Implement the training pipeline.
-- [ ] Implement a cross-validation framework.
-- [ ] Create the DeepSensor forecasting system.
-- [ ] Implement the inference pipeline.
-- [ ] Integrate the future forecasting stages with `run_aqdatafusion()`.
+- [x] Build retrospective DeepSensor `TaskLoader` inputs from conditioned
+  data, including linked multi-pollutant monitor context and UTC auxiliary
+  time features.
+- [x] Create a DeepSensor wrapper for ConvNP for retrospective model training
+  and application.
+- [ ] Implement the retrospective training pipeline.
+- [ ] Implement retrospective spatial and temporal cross-validation.
+- [ ] Create the retrospective data-fusion model workflow.
+- [x] Implement retrospective inference and historical model application,
+  including fold-specific prediction CSV output and reusable GEOS-CF and
+  nearest-monitor baselines.
+- [x] Add retrospective gridded model application with hourly NetCDF output
+  and optional posterior samples.
+- [x] Integrate retrospective model-training and model-evaluation stages with
+  `run_aqdatafusion()`; cross-fold metric aggregation remains part of Phase 5.
+- [ ] Extend the validated retrospective workflow to operational forecasting,
+  including forecast lead selection and forecast-specific input handling.
 - [ ] Update `config/deepsensor/deepsensor_config.yaml` once the Phase 4 DeepSensor implementation defines the required configuration settings.
 - [ ] Keep `config/aqdatafusion/aqdatafusion_config.yaml` up to date as the forecasting model and its required settings are developed.
-- [ ] Optimize GPU training on NCCS.
-- [ ] Create model-training scripts.
+- [ ] Optimize retrospective GPU training on NCCS.
+- [ ] Create retrospective model-training scripts.
 - [ ] Develop a model-versioning system.
+
+Forecasting baseline behavior remains deferred: GEOS-CF evaluation will select
+the appropriate lead-day index, nearest-monitor evaluation will use the most
+recent measurement at or before the forecast zero hour, and a monitor
+same-time-of-day training baseline may be added.
 
 **Deliverables**:
 
-- DeepSensor wrapper module.
-- Training pipeline with cross-validation.
-- Ensemble forecasting implementation.
-- Inference pipeline for 72-hour forecasts.
-- Training scripts for NCCS.
+- Retrospective TaskLoader construction layer.
+- DeepSensor wrapper module for retrospective data fusion.
+- Retrospective training pipeline with spatial and temporal cross-validation.
+- Historical inference and model-application workflow.
+- Retrospective training scripts for NCCS.
 - Model checkpointing and versioning.
+- Follow-up operational forecasting extension, including 72-hour forecasts.
 - Unit tests.
 - Documentation.
 
@@ -322,7 +343,7 @@ and application.
 
 - Phase 3 completion.
 - Preprocessed training data.
-- NCCS GPU access.
+- NCCS GPU access for retrospective training.
 
 ### Phase 5: Validation — Planned
 
@@ -411,7 +432,7 @@ and application.
 - [ ] Create `docs/api_reference.md`.
 - [ ] Develop example Jupyter notebooks.
 - [x] Create `docs/examples/01_data_acquisition.ipynb`.
-- [ ] Create `docs/examples/02_model_training.ipynb`.
+- [x] Create `docs/examples/02_model_training.ipynb`.
 - [ ] Create `docs/examples/03_retrospective_forecast.ipynb`.
 - [ ] Create `docs/examples/04_realtime_forecast.ipynb`.
 - [ ] Create `docs/examples/05_validation_analysis.ipynb`.

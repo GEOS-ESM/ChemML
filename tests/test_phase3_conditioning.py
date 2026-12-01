@@ -287,7 +287,10 @@ class _IdentityProcessorManager:
 
 class _ConditioningManager:
     configuration = {
-        "aqdatafusion": {"workflow": {"mode": "retrospective"}},
+        "aqdatafusion": {
+            "workflow": {"mode": "retrospective"},
+            "inputs": {"ground_monitors": {"enabled": True, "use_as_context": True}},
+        },
         "input_data": {
             "datasets": {
                 "ground_monitors": {
@@ -347,6 +350,9 @@ def test_prepare_training_testing_data_handles_no_split_and_combined_folds() -> 
     )
     assert set(folded.raw_testing["ground_monitors"]["site_id"]) == {"A"}
     assert len(folded.raw_testing["ground_monitors"]["time"].unique()) == 2
+    assert set(folded.raw_testing_context["ground_monitors"]["site_id"]) == {"B"}
+    assert len(folded.raw_testing_context["ground_monitors"]["time"].unique()) == 2
+    assert set(folded.testing_context["ground_monitors"]["site_id"]) == {"B"}
     assert folded.metadata["processor_fold_id"] == "temporal_2_0__spatial_2_0"
 
 

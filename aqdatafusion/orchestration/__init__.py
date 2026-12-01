@@ -6,10 +6,16 @@ from .database_update import (
     run_database_update,
     run_incremental_database_update,
 )
+from .model_training import run_model_training
+from .model_evaluation import run_model_evaluation
+from .model_application import run_model_application
 
 __all__ = [
     "WorkflowStage",
     "DatabaseUpdateStage",
     "run_database_update",
     "run_incremental_database_update",
+    "run_model_training",
+    "run_model_evaluation",
+    "run_model_application",
 ]

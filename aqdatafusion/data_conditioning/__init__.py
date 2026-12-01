@@ -14,6 +14,7 @@ from .features import (
 from .pipeline import load_conditioned_sources
 from .prefixes import apply_variable_prefix
 from .processor import DataProcessorManager
+from .task_loaders import TaskLoaderBundle, build_task_loaders
 from .workflow import (
     align_sources_to_reference_times,
     load_and_align_sources,
@@ -39,6 +40,8 @@ __all__ = [
     "rolling_mean",
     "run_conditioning",
     "DataProcessorManager",
+    "TaskLoaderBundle",
+    "build_task_loaders",
     "validate_evenly_spaced",
     "TrainingTestingData",
     "verify_timestamp_alignment",

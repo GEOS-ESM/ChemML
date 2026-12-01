@@ -191,7 +191,9 @@ This file should be kept synchronized with the forecasting implementation as its
 
 `config/deepsensor/deepsensor_config.yaml` owns DeepSensor/PyTorch settings:
 
-- ConvNP model architecture and U-Net channel sizes.
+- ConvNP model architecture and U-Net settings, including the retrospective
+  defaults for internal density, kernel size, resize convolutions, basis
+  functions, and learnable encoder/decoder scales.
 - Data-processor coordinate names and per-source normalization methods used by
   the Phase 3 conditioning workflow.
 - Task-loader context and target sampling.

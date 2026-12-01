@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Retrospective `model_evaluation` mode with multi-pollutant prediction output,
+  optional posterior samples, GEOS-CF and nearest-monitor baselines, and
+  fold-specific validation files.
+- Retrospective `model_application` mode for hourly gridded NetCDF predictions
+  from a saved fold model, including mean, standard deviation, and optional
+  posterior samples.
+- Retrospective DeepSensor TaskLoader construction and a lazy ConvNP wrapper
+  with configurable stride-based training and best-model checkpointing.
+- `run_aqdatafusion(mode="model_training")` for interval-based retrospective
+  conditioning, cross-validation splitting, and one-fold ConvNP training.
 - Incremental partitioned input-data database management with per-source
   catalogs and integrity verification.
 - AirNow, OpenAQ, VIIRS, TROPOMI, PACE, TEMPO NO₂/O₃ Profiles, MCD12Q1,
