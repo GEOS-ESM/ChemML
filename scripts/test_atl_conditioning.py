@@ -14,7 +14,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from aqdatafusion.config_management.configuration import load_configuration  # noqa: E402
-from aqdatafusion.data_conditioning import prepare_training_testing_data  # noqa: E402
+from aqdatafusion.data_conditioning import run_conditioning  # noqa: E402
 from aqdatafusion.data_management import DatabaseManager  # noqa: E402
 
 
@@ -81,9 +81,10 @@ def main() -> None:
         prefix="chemml_atl_processor_"
     )
     manager = DatabaseManager(configuration)
-    result = prepare_training_testing_data(
-        manager,
+    result = run_conditioning(
+        configuration,
         SOURCE_KEYS,
+        manager=manager,
         start_time=START_TIME,
         end_time=END_TIME,
         temporal_split_time=SPLIT_TIME,

@@ -256,10 +256,12 @@ and application.
 - [x] Synchronize `deepsensor_config.yaml` and
   `aqdatafusion_config.yaml` with the supported coordinate, alignment,
   feature, and normalization settings.
-- [ ] Add reusable conditioning scripts and a representative NCCS workflow,
-  with lazy loading and bounded materialization where practical.
-- [ ] Optimize conditioning for NCCS memory, storage, and repeated
-  cross-validation use.
+- [x] Add a reusable retrospective conditioning entry point that keeps
+  conditioned data in memory for immediate use, recreates it from the local
+  input databases and saved processor, and supports lazy loading and bounded
+  materialization where practical. Conditioned data must not be persisted at
+  this stage; full-workflow NCCS batch scripting is deferred until model
+  training, testing, and evaluation are implemented.
 - [x] Add regression tests for loading subsets, relative windows, site
   filtering, source prefixes, constructed features, both alignment modes,
   evenly spaced timestamps, processor reuse, and fold-specific processors.
@@ -277,7 +279,8 @@ and application.
 - Common-time alignment and timestamp-aliasing/reindexing workflow with
   causal and non-causal modes.
 - Experiment- and cross-validation-fold-specific DeepSensor processors.
-- NCCS-ready data-conditioning scripts and representative workflow.
+- Reusable in-memory retrospective conditioning entry point and workflow
+  documentation.
 - Unit and integration tests.
 - Phase 3 user and developer documentation.
 
@@ -366,7 +369,14 @@ and application.
 - [ ] Create a retrospective-mode workflow.
 - [ ] Implement a real-time-mode workflow.
 - [ ] Develop a scheduling system for daily updates.
-- [ ] Create NCCS job-submission scripts.
+- [ ] Create an NCCS batch script for the complete retrospective workflow:
+  conditioning, fold-specific model training, testing, evaluation, and result
+  output. The script should be generated for manual user submission rather
+  than submitted automatically. Use the resource defaults in
+  `docs/examples/deepsensor_run/Deepsensor_Batch_Setup.ipynb` and generate a
+  Slurm submission script for NCCS.
+- [ ] Optimize the complete workflow for NCCS memory, storage, and repeated
+  cross-validation use after representative end-to-end runs are available.
 - [ ] Implement automated validation of previous forecasts.
 - [ ] Set up monitoring and alerting.
 - [ ] Create operational documentation.
@@ -451,16 +461,15 @@ incremental database updates are operating as planned.
 
 ### In Progress
 
-- 🚧 Phase 3 dataset-specific feature engineering, NCCS workflow validation,
-  and conditioning performance optimization.
 - 🚧 Forecasting and validation workflow implementation.
 
 ### Upcoming
 
-- Dataset-specific constructed features and causal/retrospective workflow
-  examples.
 - DeepSensor conditioning validation in the NCCS environment.
-- NCCS memory, storage, and repeated cross-validation optimization.
+- Complete-workflow NCCS memory, storage, and repeated cross-validation
+  optimization.
+- Full retrospective conditioning/training/testing/evaluation workflow and its
+  manually submitted NCCS batch script.
 - Additional workflow example notebooks.
 
 ## Technical Decisions

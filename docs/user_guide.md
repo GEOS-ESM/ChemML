@@ -298,6 +298,49 @@ The alignment mode defaults to `retrospective`; set `workflow.mode` to
 prior-value matching. Use `load_and_align_sources()` directly when
 normalization and train/test splitting are not needed.
 
+### Reusable retrospective conditioning entry point
+
+Use `run_conditioning()` when a later workflow stage needs conditioned data in
+the same Python process:
+
+```python
+from aqdatafusion.data_conditioning import run_conditioning
+
+result = run_conditioning(
+    "config/testing_config.yaml",
+    source_keys=["ground_monitors", "GEOS-CF", "TROPOMI", "VIIRS"],
+    start_time="2026-09-30T12:00:00Z",
+    end_time="2026-10-01T12:00:00Z",
+    temporal_split=True,
+    temporal_split_time="2026-10-01T00:00:00Z",
+    force_fit=True,
+)
+```
+
+The function loads local databases, applies prefixes and dataset-specific
+features, creates the common timeline, performs temporal and spatial splits,
+and fits or reuses the experiment/fold-specific DeepSensor processor. Raw and
+normalized partitions are returned in `TrainingTestingData`. Conditioned
+datasets remain in memory; the processor is the only conditioning artifact
+saved to the experiment model directory.
+
+The command-line wrapper provides the same preparation for inspection or use by
+a future full workflow:
+
+```bash
+python scripts/condition_data.py \
+  --config config/testing_config.yaml \
+  --start-time 2026-09-30T12:00:00Z \
+  --end-time 2026-10-01T12:00:00Z \
+  --temporal-split \
+  --temporal-split-time 2026-10-01T00:00:00Z \
+  --force-fit
+```
+
+It prints a source summary and does not write conditioned datasets. Full
+retrospective training, testing, evaluation, and NCCS Slurm submission remain
+future workflow work.
+
 The conditioning workflow adds source-prefixed derived features in memory.
 GEOS-CF receives `GEOS-CF_aod550`, the sum of its seven configured aerosol
 optical-depth components, and `GEOS-CF_windspeed`, calculated from `u2m` and

@@ -1,6 +1,7 @@
 """Phase 3 data loading and conditioning utilities."""
 
 from .alignment import align_to_reference_times, build_reference_times, validate_evenly_spaced
+from .entrypoint import run_conditioning
 from .features import (
     add_geos_cf_features,
     apply_periodic_features,
@@ -36,6 +37,7 @@ __all__ = [
     "prepare_training_testing_data",
     "resampled_mean",
     "rolling_mean",
+    "run_conditioning",
     "DataProcessorManager",
     "validate_evenly_spaced",
     "TrainingTestingData",
