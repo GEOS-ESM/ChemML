@@ -178,6 +178,39 @@ The NetCDF file is saved under the experiment's fold-specific `forecasts`
 directory. It contains one time-varying gridded field for each pollutant's
 `*_mean`, `*_std`, and optional `*_sample_N` output.
 
+### Validate completed retrospective folds
+
+`model_validation` discovers root and fold-specific prediction CSVs under the
+experiment validation directory, evaluates each pollutant independently, and
+writes comparison tables and plots for ConvNP, GEOS-CF, and nearest-monitor
+baselines:
+
+```python
+validation = run_aqdatafusion(
+    "config/testing_config.yaml",
+    mode="model_validation",
+    validation_options={"fold_reporting": "pooled"},
+)
+```
+
+Calculations use UTC timestamps. Time-of-day plots use the region timezone for
+display. By default, pooled metrics combine all valid rows across folds. Set
+`validation.retrospective.fold_reporting` to `fold_aggregate` to use the
+minimum, maximum, mean, median, and standard deviation of valid fold metrics.
+Metrics require the configured minimum completeness (default 80%) of paired
+truth and prediction values. For each pollutant, sites with no observations
+for that pollutant are excluded from the expected sample population. Posterior
+samples define confidence intervals
+when available; otherwise Gaussian intervals use the model mean and standard
+deviation.
+
+Results are written to `validation/model_validation/`, including pooled and
+fold-level metric tables, monitor-level metrics, local-hour metrics,
+confidence-interval coverage, pollutant-specific RMSE-by-hour plots,
+monitor-level Taylor diagrams, and coverage plots.
+Taylor plots show only the upper-right (non-negative correlation) quadrant and
+use one point per monitor location.
+
 ## Update the input-data database
 
 Database updates use a half-open UTC interval, `[start_time, end_time)`. By

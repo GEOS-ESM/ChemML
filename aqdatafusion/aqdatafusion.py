@@ -33,6 +33,7 @@ def run_aqdatafusion(
     training_options: Optional[Mapping[str, Any]] = None,
     evaluation_options: Optional[Mapping[str, Any]] = None,
     application_options: Optional[Mapping[str, Any]] = None,
+    validation_options: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Run the currently implemented portion of the AQ-data-fusion workflow.
 
@@ -52,7 +53,8 @@ def run_aqdatafusion(
         ``"incremental_database_update"`` for the configured rolling window;
         use ``"model_training"`` for retrospective ConvNP training, or
         ``"model_evaluation"`` to apply a saved fold model, or
-        ``"model_application"`` to produce gridded NetCDF predictions.
+        ``"model_application"`` to produce gridded NetCDF predictions, or
+        ``"model_validation"`` to aggregate retrospective fold results.
     start_time, end_time, source_keys, conflict_policy, override:
         Options passed to database-update mode.
     cv_strategy:
@@ -76,6 +78,7 @@ def run_aqdatafusion(
         "model_training",
         "model_evaluation",
         "model_application",
+        "model_validation",
     }:
         return {
             "status": "invalid_mode",
@@ -85,7 +88,7 @@ def run_aqdatafusion(
             "errors": [
                 "mode must be 'forecast', 'database_update', "
                 "'incremental_database_update', 'model_training', or "
-                "'model_evaluation', or 'model_application'"
+                "'model_evaluation', 'model_application', or 'model_validation'"
             ],
         }
     if mode == "database_update" and (start_time is None or end_time is None):
@@ -293,6 +296,32 @@ def run_aqdatafusion(
             }
         return {
             **application_result,
+            "configuration": configuration,
+            "warnings": configuration.get("warnings", []),
+            **({"credentials": credential_check} if credential_check is not None else {}),
+        }
+
+    if mode == "model_validation":
+        from aqdatafusion.orchestration import run_model_validation
+
+        try:
+            validation_result = run_model_validation(
+                configuration,
+                start_time=start_time,
+                end_time=end_time,
+                validation_options=validation_options,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError) as error:
+            return {
+                "status": "model_validation_failed",
+                "message": "The retrospective model-validation workflow failed.",
+                "configuration": configuration,
+                "warnings": configuration.get("warnings", []),
+                "errors": [str(error)],
+                **({"credentials": credential_check} if credential_check is not None else {}),
+            }
+        return {
+            **validation_result,
             "configuration": configuration,
             "warnings": configuration.get("warnings", []),
             **({"credentials": credential_check} if credential_check is not None else {}),

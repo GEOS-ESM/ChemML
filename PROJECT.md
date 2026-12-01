@@ -304,9 +304,9 @@ deferred until the retrospective implementation is validated.
   time features.
 - [x] Create a DeepSensor wrapper for ConvNP for retrospective model training
   and application.
-- [ ] Implement the retrospective training pipeline.
-- [ ] Implement retrospective spatial and temporal cross-validation.
-- [ ] Create the retrospective data-fusion model workflow.
+- [x] Implement the retrospective training pipeline.
+- [x] Implement retrospective spatial and temporal cross-validation.
+- [x] Create the retrospective data-fusion model workflow.
 - [x] Implement retrospective inference and historical model application,
   including fold-specific prediction CSV output and reusable GEOS-CF and
   nearest-monitor baselines.
@@ -314,10 +314,15 @@ deferred until the retrospective implementation is validated.
   and optional posterior samples.
 - [x] Integrate retrospective model-training and model-evaluation stages with
   `run_aqdatafusion()`; cross-fold metric aggregation remains part of Phase 5.
+- [x] Implement cross-fold retrospective validation metrics, baseline
+  comparisons, local-time RMSE plots, monitor-level Taylor diagrams, and
+  confidence-interval coverage reporting.
 - [ ] Extend the validated retrospective workflow to operational forecasting,
   including forecast lead selection and forecast-specific input handling.
-- [ ] Update `config/deepsensor/deepsensor_config.yaml` once the Phase 4 DeepSensor implementation defines the required configuration settings.
-- [ ] Keep `config/aqdatafusion/aqdatafusion_config.yaml` up to date as the forecasting model and its required settings are developed.
+- [x] Update `config/deepsensor/deepsensor_config.yaml` with the implemented
+  ConvNP, processor, TaskLoader, and training settings.
+- [x] Keep `config/aqdatafusion/aqdatafusion_config.yaml` current with the
+  implemented retrospective workflow and feature settings.
 - [ ] Optimize retrospective GPU training on NCCS.
 - [ ] Create retrospective model-training scripts.
 - [ ] Develop a model-versioning system.
@@ -333,6 +338,9 @@ same-time-of-day training baseline may be added.
 - DeepSensor wrapper module for retrospective data fusion.
 - Retrospective training pipeline with spatial and temporal cross-validation.
 - Historical inference and model-application workflow.
+- Cross-fold retrospective validation with pollutant-specific metrics,
+  baseline comparisons, local-time RMSE plots, upper-right Taylor diagrams,
+  and confidence-interval coverage plots.
 - Retrospective training scripts for NCCS.
 - Model checkpointing and versioning.
 - Follow-up operational forecasting extension, including 72-hour forecasts.

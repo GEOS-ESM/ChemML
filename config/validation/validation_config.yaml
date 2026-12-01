@@ -48,3 +48,12 @@ plots:
   - "metric_by_hour_of_day"
   - "normalized_residual_histogram"
   - "context_sensitivity_map"
+
+retrospective:
+  # A metric is reported only when this fraction of expected truth/model
+  # pairs is finite. Sites with no truth observations for that pollutant are
+  # excluded from the pollutant-specific expected sample population.
+  minimum_completeness: 0.8
+  fold_reporting: "pooled"  # pooled or fold_aggregate
+  confidence_levels: [0.5, 0.8, 0.9, 0.95, 0.99]
+  output_directory: "model_validation"

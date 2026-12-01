@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
 - Retrospective `model_application` mode for hourly gridded NetCDF predictions
   from a saved fold model, including mean, standard deviation, and optional
   posterior samples.
+- Cross-fold retrospective `model_validation` mode with pollutant-specific
+  baseline metrics, fold aggregation, local-time performance plots,
+  monitor-level Taylor diagrams, and confidence-interval coverage.
 - Retrospective DeepSensor TaskLoader construction and a lazy ConvNP wrapper
   with configurable stride-based training and best-model checkpointing.
 - `run_aqdatafusion(mode="model_training")` for interval-based retrospective
