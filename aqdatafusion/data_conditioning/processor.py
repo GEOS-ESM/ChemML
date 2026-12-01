@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Mapping, Optional
+
+import numpy as np
+import pandas as pd
+import xarray as xr
 
 
 class DataProcessorManager:
@@ -17,6 +22,7 @@ class DataProcessorManager:
     def __init__(self, configuration: Mapping[str, Any], factory: Any = None) -> None:
         self.configuration = configuration
         self.factory = factory
+        self._passthrough_variables: dict[str, list[str]] = {}
 
     def processor_directory(self, fold_id: Any = None) -> Path:
         models = self.configuration.get("filepaths", {}).get("working", {}).get(
@@ -33,7 +39,17 @@ class DataProcessorManager:
         coordinate_names = settings.get("coordinate_names", ["lat", "lon"])
         if len(coordinate_names) != 2:
             raise ValueError("deepsensor.data_processor.coordinate_names must contain two names")
-        return factory(x1_name=coordinate_names[0], x2_name=coordinate_names[1])
+        kwargs = {
+            "x1_name": coordinate_names[0],
+            "x2_name": coordinate_names[1],
+        }
+        bounds = self.configuration.get("region", {}).get("bounds", {})
+        latitude = bounds.get("latitude")
+        longitude = bounds.get("longitude")
+        if latitude and longitude:
+            kwargs["x1_map"] = tuple(float(value) for value in latitude)
+            kwargs["x2_map"] = tuple(float(value) for value in longitude)
+        return factory(**kwargs)
 
     def fit(
         self,
@@ -50,34 +66,78 @@ class DataProcessorManager:
         ).get("normalization_methods", {})
         processed: dict[str, Any] = {}
         for source_key, data in datasets.items():
+            data = _prepare_processor_data(data)
             method = configured.get(source_key)
-            processed[source_key] = (
-                processor(data, method=method) if method else processor(data)
-            )
+            passthrough = _degenerate_variables(data)
+            self._passthrough_variables[source_key] = passthrough
+            try:
+                processed[source_key] = _process_with_passthrough(
+                    processor, data, method, passthrough
+                )
+            except Exception as error:
+                raise RuntimeError(
+                    f"DeepSensor processing failed for source {source_key!r}"
+                ) from error
         return processor, processed
 
     def transform(self, processor: Any, datasets: Mapping[str, Any]) -> dict[str, Any]:
         """Apply an already fitted processor without updating its statistics."""
 
-        return {source_key: processor(data) for source_key, data in datasets.items()}
+        return {
+            source_key: _process_with_passthrough(
+                processor,
+                _prepare_processor_data(data),
+                self.configuration.get("deepsensor", {})
+                .get("data_processor", {})
+                .get("normalization_methods", {})
+                .get(source_key),
+                self._passthrough_variables.get(source_key, []),
+            )
+            for source_key, data in datasets.items()
+        }
 
     def save(self, processor: Any, *, fold_id: Any = None) -> Path:
         directory = self.processor_directory(fold_id)
         directory.mkdir(parents=True, exist_ok=True)
         processor.save(str(directory))
+        (directory / "processor_metadata.json").write_text(
+            json.dumps({"passthrough_variables": self._passthrough_variables}, indent=2),
+            encoding="utf-8",
+        )
         return directory
 
     def load(self, *, fold_id: Any = None) -> Any:
         factory = self._factory()
         loader = getattr(factory, "load", None)
-        if loader is None:
-            raise RuntimeError(
-                "the configured DataProcessor implementation does not provide load()"
-            )
         directory = self.processor_directory(fold_id)
         if not directory.exists():
             raise FileNotFoundError(f"no saved DataProcessor exists at {directory}")
-        return loader(str(directory))
+        metadata = directory / "processor_metadata.json"
+        if metadata.exists():
+            saved = json.loads(metadata.read_text(encoding="utf-8"))
+            self._passthrough_variables = saved.get("passthrough_variables", {})
+        if loader is not None:
+            return loader(str(directory))
+
+        config_name = getattr(factory, "config_fname", "data_processor_config.json")
+        config_path = directory / config_name
+        if not config_path.exists():
+            raise RuntimeError(
+                f"saved DataProcessor does not provide a load() method and "
+                f"its configuration file is missing: {config_path}"
+            )
+        saved_config = json.loads(config_path.read_text(encoding="utf-8"))
+        coordinates = saved_config.get("coords", {})
+        processor = factory(
+            x1_name=coordinates.get("x1", {}).get("name", "lat"),
+            x2_name=coordinates.get("x2", {}).get("name", "lon"),
+            x1_map=tuple(coordinates["x1"]["map"]),
+            x2_map=tuple(coordinates["x2"]["map"]),
+        )
+        processor.config = saved_config
+        processor.x1_map = tuple(coordinates["x1"]["map"])
+        processor.x2_map = tuple(coordinates["x2"]["map"])
+        return processor
 
     def fit_or_load(
         self,
@@ -91,6 +151,10 @@ class DataProcessorManager:
 
         directory = self.processor_directory(fold_id)
         if not force_fit and directory.exists():
+            self._passthrough_variables = {
+                source_key: _degenerate_variables(_prepare_processor_data(data))
+                for source_key, data in datasets.items()
+            }
             processor = self.load(fold_id=fold_id)
             return processor, self.transform(processor, datasets)
         processor, processed = self.fit(datasets, methods=methods)
@@ -108,6 +172,106 @@ class DataProcessorManager:
                 "in the DeepSensor environment or inject a factory"
             ) from error
         return DataProcessor
+
+
+def _prepare_processor_data(data: Any) -> Any:
+    """Adapt column-form monitor frames to DeepSensor's index contract."""
+
+    if isinstance(data, (xr.Dataset, xr.DataArray)):
+        coordinate_names = {"time", "lat", "lon"}
+        extra_dimensions = [dimension for dimension in data.dims if dimension not in coordinate_names]
+        for dimension in extra_dimensions:
+            data = data.isel({dimension: 0}, drop=True)
+        if isinstance(data, xr.Dataset):
+            allowed = {
+                ("time", "lat", "lon"),
+                ("lat", "lon"),
+            }
+            data = data[
+                [name for name, variable in data.data_vars.items() if tuple(variable.dims) in allowed]
+            ]
+        return data
+    if not isinstance(data, pd.DataFrame):
+        return data
+    required = [name for name in ("time", "lat", "lon") if name in data.columns]
+    if len(required) != 3:
+        return data
+    frame = data.copy()
+    # Site identity is used for splitting and remains in raw data, but is not
+    # a science variable that DeepSensor should normalize.
+    if "site_id" in frame.columns:
+        frame = frame.drop(columns=["site_id"])
+    return frame.set_index(required).sort_index()
+
+
+def _degenerate_variables(data: Any) -> list[str]:
+    """Find variables that cannot be normalized by a scale-based method."""
+
+    if isinstance(data, xr.Dataset):
+        result = []
+        for name, variable in data.data_vars.items():
+            count = variable.count()
+            if hasattr(count.data, "compute"):
+                count = count.compute()
+            count_value = int(count.item())
+            if count_value == 0:
+                result.append(name)
+                continue
+            spread = variable.std(skipna=True)
+            if hasattr(spread.data, "compute"):
+                spread = spread.compute()
+            if not np.isfinite(float(spread)) or float(spread) == 0.0:
+                result.append(name)
+        return result
+    if isinstance(data, pd.DataFrame):
+        return [
+            name
+            for name in data.columns
+            if pd.api.types.is_numeric_dtype(data[name])
+            and (
+                data[name].notna().sum() == 0
+                or not np.isfinite(float(data[name].std(skipna=True)))
+                or float(data[name].std(skipna=True)) == 0.0
+            )
+        ]
+    return []
+
+
+def _process_with_passthrough(
+    processor: Any,
+    data: Any,
+    method: Optional[str],
+    passthrough_names: list[str],
+) -> Any:
+    """Normalize varying variables and coordinate-map degenerate variables."""
+
+    if not passthrough_names:
+        return processor(data, method=method) if method else processor(data)
+    if isinstance(data, xr.Dataset):
+        active_names = [name for name in data.data_vars if name not in passthrough_names]
+        active = data[active_names] if active_names else None
+        passthrough = data[passthrough_names]
+        processed_active = (
+            processor(active, method=method) if active is not None and active_names and method
+            else processor(active) if active is not None and active_names else None
+        )
+        processed_passthrough = processor.map_coords(passthrough)
+        if processed_active is None:
+            return processed_passthrough
+        return xr.merge([processed_active, processed_passthrough], compat="override")
+    if isinstance(data, pd.DataFrame):
+        active_names = [name for name in data.columns if name not in passthrough_names]
+        active = data[active_names] if active_names else None
+        passthrough = data[passthrough_names]
+        processed_active = (
+            processor(active, method=method) if active is not None and active_names and method
+            else processor(active) if active is not None and active_names else None
+        )
+        processed_passthrough = processor.map_coords(passthrough)
+        if processed_active is None:
+            return processed_passthrough
+        return pd.concat([processed_active, processed_passthrough], axis=1)
+    return processor(data, method=method) if method else processor(data)
 
 
 __all__ = ["DataProcessorManager"]

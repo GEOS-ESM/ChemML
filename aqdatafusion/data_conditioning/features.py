@@ -2,10 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
 
 import pandas as pd
+import numpy as np
 import xarray as xr
+
+
+GEOS_CF_AOD_COMPONENTS = (
+    "aod550_bc",
+    "aod550_dust",
+    "aod550_oc",
+    "aod550_psc",
+    "aod550_sla",
+    "aod550_sna",
+    "aod550_ss",
+)
+DAILY_SATELLITE_SOURCES = frozenset({"VIIRS", "PACE", "TROPOMI"})
+HOURLY_SATELLITE_SOURCES = frozenset({"TEMPO_NO2", "TEMPO_O3", "GOES-ABI"})
 
 
 def rolling_mean(
@@ -106,4 +121,243 @@ def grouped_time_mean(
     raise TypeError("data must be a pandas DataFrame or xarray Dataset")
 
 
-__all__ = ["grouped_time_mean", "resampled_mean", "rolling_mean"]
+def add_geos_cf_features(data: xr.Dataset) -> xr.Dataset:
+    """Add the configured deterministic GEOS-CF derived variables.
+
+    The input is expected to have model-facing source prefixes already
+    applied.  Requiring every AOD component makes incomplete GEOS-CF input
+    fail loudly instead of silently producing a scientifically different
+    total.  ``u2m`` and ``v2m`` are the normalized near-surface wind fields.
+    """
+
+    if not isinstance(data, xr.Dataset):
+        raise TypeError("GEOS-CF feature engineering requires an xarray Dataset")
+    prefix = "GEOS-CF_"
+    aliases = {
+        f"{prefix}u2m": f"{prefix}u",
+        f"{prefix}v2m": f"{prefix}v",
+    }
+    rename = {
+        alias: canonical
+        for canonical, alias in aliases.items()
+        if canonical not in data and alias in data
+    }
+    normalized = data.rename(rename) if rename else data
+    required = [f"{prefix}{name}" for name in (*GEOS_CF_AOD_COMPONENTS, "u2m", "v2m")]
+    missing = [name for name in required if name not in normalized]
+    if missing:
+        raise KeyError(
+            "GEOS-CF feature engineering requires missing variables: "
+            + ", ".join(missing)
+        )
+    result = normalized.copy()
+    result[f"{prefix}aod550"] = sum(
+        (result[f"{prefix}{name}"] for name in GEOS_CF_AOD_COMPONENTS),
+        xr.zeros_like(result[required[0]]),
+    )
+    result[f"{prefix}windspeed"] = xr.apply_ufunc(
+        np.hypot,
+        result[f"{prefix}u2m"],
+        result[f"{prefix}v2m"],
+        dask="allowed",
+    )
+    return result
+
+
+@dataclass(frozen=True)
+class PeriodicFeatureFit:
+    """Training-only source data and calendar means for feature transforms."""
+
+    source_key: str
+    source_data: xr.Dataset
+    calendar_means: xr.Dataset
+    group_name: str
+    suffix: str
+    time_name: str = "time"
+
+
+def fit_periodic_features(
+    data: xr.Dataset,
+    source_key: str,
+    *,
+    mode: str = "retrospective",
+    time_name: str = "time",
+) -> PeriodicFeatureFit:
+    """Fit UTC calendar and weekly features from one training dataset.
+
+    Daily sources are grouped by UTC day of week. Hourly sources are grouped
+    by the combined UTC day of week and hour. The original training dataset is
+    retained as the only source for weekly rolling transforms, preventing
+    statistics from being fitted on held-out data.
+    """
+
+    if mode not in {"retrospective", "forecasting"}:
+        raise ValueError("mode must be 'retrospective' or 'forecasting'")
+    if source_key in DAILY_SATELLITE_SOURCES:
+        group_name = "_dayofweek"
+        suffix = "dayofweek_mean"
+        groups = _utc_time_index(data, time_name).day_of_week
+    elif source_key in HOURLY_SATELLITE_SOURCES:
+        group_name = "_dayofweek_hour"
+        suffix = "dayofweek_hour_mean"
+        timestamps = _utc_time_index(data, time_name)
+        groups = timestamps.day_of_week * 24 + timestamps.hour
+    else:
+        raise ValueError(f"periodic features are not configured for {source_key!r}")
+    grouped = data.assign_coords({group_name: (time_name, groups)})
+    means = grouped.groupby(group_name).mean(time_name, skipna=True)
+    return PeriodicFeatureFit(source_key, data, means, group_name, suffix, time_name)
+
+
+def apply_periodic_features(
+    data: xr.Dataset,
+    fit: PeriodicFeatureFit,
+    *,
+    mode: str = "retrospective",
+) -> xr.Dataset:
+    """Apply fitted calendar means and training-only weekly rolling means."""
+
+    if mode not in {"retrospective", "forecasting"}:
+        raise ValueError("mode must be 'retrospective' or 'forecasting'")
+    time_name = fit.time_name
+    target_times = _utc_time_index(data, time_name)
+    if fit.source_key in DAILY_SATELLITE_SOURCES:
+        groups = target_times.dayofweek
+        rolling_suffix = "weekly_mean"
+        hours = None
+    else:
+        groups = target_times.day_of_week * 24 + target_times.hour
+        rolling_suffix = "weekly_mean"
+        hours = target_times.hour
+
+    result = data.copy()
+    means = fit.calendar_means
+    for variable in _science_variables(fit.source_data):
+        if variable not in means:
+            continue
+        calendar = means[variable].reindex({fit.group_name: groups}, method=None)
+        calendar = calendar.rename({fit.group_name: time_name}).assign_coords(
+            {time_name: data[time_name]}
+        )
+        result[f"{variable}_{fit.suffix}"] = calendar
+
+        weekly = _weekly_mean_feature(
+            fit.source_data,
+            variable,
+            target_times,
+            mode=mode,
+            daily=fit.source_key in DAILY_SATELLITE_SOURCES,
+            hours=hours,
+            time_name=time_name,
+        )
+        result[f"{variable}_{rolling_suffix}"] = weekly
+    return result
+
+
+def engineer_satellite_features(
+    training: Mapping[str, Any],
+    testing: Mapping[str, Any],
+    *,
+    mode: str = "retrospective",
+    time_names: Mapping[str, str] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Fit and apply configured satellite features to train and test sources."""
+
+    train_result = dict(training)
+    test_result = dict(testing)
+    time_names = time_names or {}
+    for source_key in DAILY_SATELLITE_SOURCES | HOURLY_SATELLITE_SOURCES:
+        train_data = training.get(source_key)
+        if not isinstance(train_data, xr.Dataset) or not train_data.sizes.get(
+            time_names.get(source_key, "time"), 0
+        ):
+            continue
+        time_name = time_names.get(source_key, "time")
+        fit = fit_periodic_features(train_data, source_key, mode=mode, time_name=time_name)
+        train_result[source_key] = apply_periodic_features(train_data, fit, mode=mode)
+        test_data = testing.get(source_key)
+        if isinstance(test_data, xr.Dataset):
+            test_result[source_key] = apply_periodic_features(test_data, fit, mode=mode)
+    return train_result, test_result
+
+
+def _science_variables(data: xr.Dataset) -> list[str]:
+    return [name for name in data.data_vars if name not in {"_dayofweek", "_dayofweek_hour"}]
+
+
+def _weekly_mean_feature(
+    source: xr.Dataset,
+    variable: str,
+    target_times: pd.DatetimeIndex,
+    *,
+    mode: str,
+    daily: bool,
+    hours: pd.Index | None,
+    time_name: str,
+) -> xr.DataArray:
+    """Calculate a seven-calendar-day same-period rolling mean."""
+
+    source_times = _utc_time_index(source, time_name)
+    source_dates = source_times.normalize()
+    target_parts: list[xr.DataArray] = []
+    template = source[variable].isel({time_name: 0}, drop=True)
+    for target, hour in zip(target_times, hours if hours is not None else [None] * len(target_times)):
+        target_date = target.normalize()
+        if mode == "forecasting":
+            dates = pd.date_range(target_date - pd.Timedelta(days=7), target_date - pd.Timedelta(days=1), freq="1D")
+        else:
+            dates = pd.date_range(target_date - pd.Timedelta(days=3), target_date + pd.Timedelta(days=3), freq="1D")
+        selected = source_dates.isin(dates)
+        if not daily and hour is not None:
+            selected &= source_times.hour == hour
+        indices = np.flatnonzero(selected)
+        if indices.size:
+            if daily:
+                daily_values = []
+                for date in dates:
+                    date_indices = np.flatnonzero(source_dates == date)
+                    if date_indices.size:
+                        daily_values.append(
+                            source[variable]
+                            .isel({time_name: date_indices})
+                            .mean(time_name, skipna=True)
+                        )
+                value = xr.concat(daily_values, dim="_weekly_day").mean(
+                    "_weekly_day", skipna=True
+                )
+            else:
+                value = source[variable].isel({time_name: indices}).mean(
+                    time_name, skipna=True
+                )
+        else:
+            value = xr.full_like(template, np.nan)
+        target_parts.append(value.expand_dims({time_name: [target.tz_localize(None)]}))
+    if not target_parts:
+        return xr.full_like(source[variable].isel({time_name: slice(0, 0)}), np.nan)
+    return xr.concat(target_parts, dim=time_name).assign_coords(
+        {time_name: target_times.tz_localize(None)}
+    )
+
+
+def _utc_time_index(data: xr.Dataset, time_name: str) -> pd.DatetimeIndex:
+    """Return an xarray time coordinate as a UTC DatetimeIndex."""
+
+    index = data[time_name].to_index()
+    if index.tz is None:
+        return index.tz_localize("UTC")
+    return index.tz_convert("UTC")
+
+
+__all__ = [
+    "DAILY_SATELLITE_SOURCES",
+    "GEOS_CF_AOD_COMPONENTS",
+    "HOURLY_SATELLITE_SOURCES",
+    "PeriodicFeatureFit",
+    "add_geos_cf_features",
+    "apply_periodic_features",
+    "engineer_satellite_features",
+    "fit_periodic_features",
+    "grouped_time_mean",
+    "resampled_mean",
+    "rolling_mean",
+]

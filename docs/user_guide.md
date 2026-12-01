@@ -298,6 +298,23 @@ The alignment mode defaults to `retrospective`; set `workflow.mode` to
 prior-value matching. Use `load_and_align_sources()` directly when
 normalization and train/test splitting are not needed.
 
+The conditioning workflow adds source-prefixed derived features in memory.
+GEOS-CF receives `GEOS-CF_aod550`, the sum of its seven configured aerosol
+optical-depth components, and `GEOS-CF_windspeed`, calculated from `u2m` and
+`v2m`. Missing GEOS-CF inputs required for these features are errors.
+
+VIIRS, PACE, and TROPOMI receive UTC day-of-week means and seven-day rolling
+means. TEMPO NO2, TEMPO O3, and GOES-ABI receive UTC day-of-week/hour means
+and seven-day rolling means calculated separately for each hour. Retrospective
+rolling windows are centered; forecasting windows use the preceding seven
+days. Partial windows are supported, and a period with no observations
+produces an all-NaN feature.
+
+Calendar and rolling statistics are fitted from the training partition only
+and then applied to both training and testing partitions. Feature variables
+are retained in the in-memory conditioned datasets and are not written back to
+the source databases.
+
 For a scheduled rolling update, call `run_incremental_database_update()`:
 
 ```python
@@ -366,9 +383,9 @@ evaluation yet.
 
 ## Current limitations
 
-The local database loading, common-time alignment, train/test splitting, and
-DeepSensor processor workflow are implemented. Dataset-specific constructed
-features, the DeepSensor model-training and forecasting pipeline, and full
+The local database loading, common-time alignment, train/test splitting,
+dataset-specific feature engineering, and DeepSensor processor workflow are
+implemented. The DeepSensor model-training and forecasting pipeline, and full
 NCCS workflow optimization remain under development. See
 [PROJECT.md](../PROJECT.md) for implementation-testing status and remaining
 work.

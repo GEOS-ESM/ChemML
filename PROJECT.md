@@ -74,6 +74,12 @@ inputs may be part of evaluation or testing. Missing data should become an
 error only when the requested model or configuration requires a complete input
 that cannot be produced.
 
+GEOS-CF lead handling remains retrospective-only in the current Phase 3
+conditioning workflow: `forecast_lead_day=0` is selected for retrospective
+conditioning. During forecast development, forecast mode must select or retain
+the appropriate GEOS-CF forecast lead based on the requested forecast lead
+time; it must not inherit the retrospective analysis-lead selection blindly.
+
 Trained models belong under the configured experiment model directory and
 should be named using the experiment name plus a unique cross-validation-fold
 identifier when applicable. Future configuration should allow an experiment
@@ -226,9 +232,11 @@ and application.
   grouped, and time-of-day aggregations. Keep feature definitions in memory
   and recreate them from the local database as needed rather than archiving
   them.
-- [ ] Add dataset-specific feature-engineering implementations, including
+- [x] Add dataset-specific feature-engineering implementations, including
   retrospective centered-window features and forecasting-safe prior-window
-  features such as centered-weekly-average and prior-weekly-average.
+  features such as centered-weekly-average and prior-weekly-average. GEOS-CF
+  AOD and wind-speed features and UTC satellite calendar/weekly features are
+  implemented in the conditioning workflow.
 - [x] Implement common-time alignment supporting both:
   - [x] Retrospective alignment, which may use centered or otherwise
     non-causal windows when the full time interval is available.

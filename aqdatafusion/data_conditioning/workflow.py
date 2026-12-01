@@ -11,7 +11,7 @@ import numpy as np
 import xarray as xr
 
 from .alignment import align_to_reference_times, build_reference_times, validate_evenly_spaced
-from .features import resampled_mean
+from .features import add_geos_cf_features, engineer_satellite_features, resampled_mean
 from .pipeline import load_conditioned_sources
 
 
@@ -92,6 +92,22 @@ def prepare_training_testing_data(
     raw_testing = _subset_sources(
         aligned, manager.configuration, temporal_test, spatial_test
     )
+    feature_mode = mode or manager.configuration.get("aqdatafusion", {}).get(
+        "workflow", {}
+    ).get("mode", "retrospective")
+    raw_training, raw_testing = engineer_satellite_features(
+        raw_training,
+        raw_testing,
+        mode=feature_mode,
+        time_names={
+            source_key: manager.configuration.get("input_data", {})
+            .get("datasets", {})
+            .get(source_key, {})
+            .get("coordinate_names", {})
+            .get("time", "time")
+            for source_key in raw_training
+        },
+    )
 
     if processor_manager is None:
         from .processor import DataProcessorManager
@@ -145,6 +161,8 @@ def load_and_align_sources(
         lookback=lookback,
         lookahead=lookahead,
     )
+    if "GEOS-CF" in datasets and isinstance(datasets["GEOS-CF"], xr.Dataset):
+        datasets["GEOS-CF"] = add_geos_cf_features(datasets["GEOS-CF"])
     if start_time is None and end_time is None and (
         lookback is not None or lookahead is not None
     ):
@@ -206,7 +224,13 @@ def align_sources_to_reference_times(
         source_frequency = source.get("time", {}).get("frequency", target_frequency)
         source_delta = _frequency_delta(source_frequency)
         prepared = data
-        if source_delta is not None and source_delta < target_delta:
+        time_config = source.get("time", {})
+        is_yearly = str(
+            time_config.get("frequency", time_config.get("type", source_frequency))
+        ).lower() in {"year", "yearly", "1y"}
+        if is_yearly:
+            prepared = _broadcast_yearly_source(prepared, reference, time_name=source.get("coordinate_names", {}).get("time", "time"))
+        elif source_delta is not None and source_delta < target_delta:
             prepared = resampled_mean(
                 prepared,
                 target_frequency,
@@ -224,6 +248,31 @@ def align_sources_to_reference_times(
             return_source_times=return_source_times,
         )
     return aligned
+
+
+def _broadcast_yearly_source(
+    data: Any,
+    reference: pd.DatetimeIndex,
+    *,
+    time_name: str,
+) -> Any:
+    """Broadcast the applicable yearly record across a reference timeline."""
+
+    if not isinstance(data, xr.Dataset):
+        return data
+    if time_name not in data.coords or data.sizes.get(time_name, 0) == 0:
+        return data
+    source_times = pd.DatetimeIndex(pd.to_datetime(data[time_name].values, utc=True))
+    records = []
+    for year in sorted(set(reference.year)):
+        candidates = np.flatnonzero(source_times.year <= year)
+        index = int(candidates[-1] if candidates.size else 0)
+        years_reference = reference[reference.year == year]
+        record = data.isel({time_name: index}, drop=True).expand_dims(
+            {time_name: years_reference.tz_localize(None)}
+        )
+        records.append(record)
+    return xr.concat(records, dim=time_name)
 
 
 def verify_timestamp_alignment(

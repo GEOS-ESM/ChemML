@@ -6,16 +6,94 @@ import xarray as xr
 
 from aqdatafusion.data_conditioning import (
     DataProcessorManager,
+    add_geos_cf_features,
     align_to_reference_times,
     align_sources_to_reference_times,
     apply_variable_prefix,
     build_reference_times,
     resampled_mean,
     rolling_mean,
+    engineer_satellite_features,
     prepare_training_testing_data,
     verify_timestamp_alignment,
     validate_evenly_spaced,
 )
+from aqdatafusion.data_conditioning.processor import _prepare_processor_data
+
+
+def test_geos_cf_derived_features_use_prefixed_components() -> None:
+    coords = {"time": pd.date_range("2026-01-01", periods=1), "lat": [33.0], "lon": [-84.0]}
+    names = (
+        "aod550_bc", "aod550_dust", "aod550_oc", "aod550_psc",
+        "aod550_sla", "aod550_sna", "aod550_ss",
+    )
+    data = xr.Dataset(
+        {f"GEOS-CF_{name}": (("time", "lat", "lon"), [[[float(index + 1)]]])
+         for index, name in enumerate(names)},
+        coords=coords,
+    )
+    data["GEOS-CF_u2m"] = (("time", "lat", "lon"), [[[3.0]]])
+    data["GEOS-CF_v2m"] = (("time", "lat", "lon"), [[[4.0]]])
+
+    result = add_geos_cf_features(data)
+
+    assert result["GEOS-CF_aod550"].item() == 28.0
+    assert result["GEOS-CF_windspeed"].item() == 5.0
+
+
+def test_processor_adapter_supports_monitor_frames_and_auxiliary_xarray_dims() -> None:
+    frame = pd.DataFrame(
+        {
+            "site_id": ["A"],
+            "time": ["2026-01-01T00:00:00Z"],
+            "lat": [33.0],
+            "lon": [-84.0],
+            "value": [1.0],
+        }
+    )
+    prepared_frame = _prepare_processor_data(frame)
+    assert prepared_frame.index.names == ["time", "lat", "lon"]
+    assert "site_id" not in prepared_frame.columns
+
+    dataset = xr.Dataset(
+        {
+            "value": (("time", "forecast_lead_day", "lat", "lon"), np.ones((1, 2, 1, 1))),
+            "quality_count": (("time",), [1]),
+        },
+        coords={
+            "time": pd.date_range("2026-01-01", periods=1),
+            "forecast_lead_day": [0, 1],
+            "lat": [33.0],
+            "lon": [-84.0],
+        },
+    )
+    prepared_dataset = _prepare_processor_data(dataset)
+    assert list(prepared_dataset.data_vars) == ["value"]
+    assert prepared_dataset["value"].dims == ("time", "lat", "lon")
+
+
+def test_satellite_features_fit_on_training_and_support_missing_hour_slots() -> None:
+    train_times = pd.date_range("2026-01-01", periods=7 * 24, freq="1h")
+    test_times = pd.to_datetime(["2026-01-08T00:00", "2026-01-08T02:00"])
+    train = xr.Dataset(
+        {"TEMPO_NO2_value": (("time", "lat", "lon"), np.ones((len(train_times), 1, 1)))},
+        coords={"time": train_times, "lat": [33.0], "lon": [-84.0]},
+    )
+    train = train.sel(time=train.time.dt.hour != 2)
+    test = xr.Dataset(
+        {"TEMPO_NO2_value": (("time", "lat", "lon"), np.ones((len(test_times), 1, 1)))},
+        coords={"time": test_times, "lat": [33.0], "lon": [-84.0]},
+    )
+
+    training, testing = engineer_satellite_features(
+        {"TEMPO_NO2": train}, {"TEMPO_NO2": test}, mode="forecasting"
+    )
+
+    assert "TEMPO_NO2_value_dayofweek_hour_mean" in training["TEMPO_NO2"]
+    assert "TEMPO_NO2_value_weekly_mean" in testing["TEMPO_NO2"]
+    # The second target hour has no corresponding training observations in
+    # the prior week and therefore remains all-NaN.
+    assert np.isnan(testing["TEMPO_NO2"]["TEMPO_NO2_value_weekly_mean"].isel(time=1)).all()
 
 
 def _configuration() -> dict:

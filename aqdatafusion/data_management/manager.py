@@ -467,7 +467,10 @@ class DatabaseManager:
         )
         time_name = source.get("coordinate_names", {}).get("time", "time")
         result = data
-        if start is not None or end is not None:
+        time_config = source.get("time", {})
+        frequency = str(time_config.get("frequency", time_config.get("type", ""))).lower()
+        is_yearly = frequency in {"year", "yearly", "1y"}
+        if (start is not None or end is not None) and not is_yearly:
             timestamps = pd.to_datetime(result[time_name].values, utc=True)
             mask = np.ones(len(timestamps), dtype=bool)
             if start is not None:
