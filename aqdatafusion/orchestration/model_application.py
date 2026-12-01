@@ -73,7 +73,7 @@ def run_model_application(
         },
     )
 
-    fold_id = _fold_id(cv_strategy)
+    fold_id = options.get("model_fold_id", _fold_id(cv_strategy))
     processor_manager = DataProcessorManager(configuration)
     processor = processor_manager.load(fold_id=fold_id)
     context_data = processor_manager.transform(processor, aligned)

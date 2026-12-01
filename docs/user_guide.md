@@ -164,8 +164,9 @@ result = run_aqdatafusion(
     mode="model_application",
     start_time="2026-09-30T00:00:00Z",
     end_time="2026-10-01T00:00:00Z",
-    cv_strategy={"spatial": {"type": "kfold", "folds": 4, "fold": 0}},
     application_options={
+        # Select the saved fold model without applying a CV split to inputs.
+        "model_fold_id": "spatial_4_0",
         "frequency": "1h",
         "sample_posterior": True,
         "n_samples": 5,
