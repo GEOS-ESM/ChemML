@@ -322,8 +322,16 @@ deferred until the retrospective implementation is validated.
 - [x] Implement cross-fold retrospective validation metrics, baseline
   comparisons, local-time RMSE plots, monitor-level Taylor diagrams, and
   confidence-interval coverage reporting.
+- [ ] Implement GEOS-CF lead-time selection. The DataProcessor wrapper expands
+  `forecast_lead_day` into separate context variables
+  (`GEOS-CF_<var>_forecast_lead_day_<n>`), so all lead days currently reach the
+  TaskLoader. Retrospective mode must use only lead 0 (analysis); forecasting
+  mode must use the lead times required by the forecast model. Select leads in
+  `build_task_loaders` and the application loader before TaskLoader
+  construction, driven by workflow mode and configuration, and verify that
+  retrospective training and application no longer receive leads 1–5.
 - [ ] Extend the validated retrospective workflow to operational forecasting,
-  including forecast lead selection and forecast-specific input handling.
+  including forecast-specific input handling.
 - [x] Update `config/deepsensor/deepsensor_config.yaml` with the implemented
   ConvNP, processor, TaskLoader, and training settings.
 - [x] Keep `config/aqdatafusion/aqdatafusion_config.yaml` current with the

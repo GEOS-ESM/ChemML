@@ -47,9 +47,7 @@ def run_model_evaluation(
         force_fit=force_fit,
         **split_options,
     )
-    loaders = build_task_loaders(
-        conditioned, configuration, fill_missing_targets=True
-    )
+    loaders = build_task_loaders(conditioned, configuration)
     fold_id = conditioned.metadata.get("processor_fold_id")
     model_directory = _model_directory(configuration, fold_id)
     runner = ConvNPWrapper(conditioned.processor, loaders, configuration)

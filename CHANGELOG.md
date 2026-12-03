@@ -56,6 +56,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- DeepSensor DataProcessor wrapper: region bounds are mapped with equal
+  latitude/longitude spans, saved processors reload through DeepSensor's native
+  folder loader, and extra gridded dimensions such as GEOS-CF
+  `forecast_lead_day` are expanded into separate variables instead of being
+  silently dropped.
+- DeepSensor TaskLoader wrapper: removed zero-filling of missing evaluation
+  targets, report only context sources actually used, pass a configurable
+  `deepsensor.task_loader.time_freq` (default hourly), and unnormalise
+  passthrough variables without normalisation parameters.
 - Timestamp normalization, monthly/yearly partition boundaries, leap-year
   handling, duplicate merging, coordinate consistency, and catalog validation.
 - Operational cleanup now removes only expired per-run reports and preserves

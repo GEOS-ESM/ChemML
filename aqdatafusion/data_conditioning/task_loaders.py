@@ -33,7 +33,6 @@ def build_task_loaders(
     configuration: Mapping[str, Any],
     *,
     task_loader_factory: Callable[..., Any] | None = None,
-    fill_missing_targets: bool = False,
 ) -> TaskLoaderBundle:
     """Build retrospective DeepSensor loaders from conditioned partitions.
 
@@ -57,8 +56,6 @@ def build_task_loaders(
         output_variables,
         "testing ground-monitor target",
     )
-    if fill_missing_targets:
-        testing_target = _fill_missing_values(testing_target)
 
     context_source_keys = [
         source_key
@@ -69,6 +66,7 @@ def build_task_loaders(
     testing_context: list[Any] = []
     training_sampling: list[str] = []
     testing_sampling: list[str] = []
+    used_context_keys: list[str] = []
 
     links: list[tuple[int, int]] | None = None
     if ground_context_enabled:
@@ -94,6 +92,7 @@ def build_task_loaders(
         training_sampling.append("split")
         testing_sampling.append("all")
         links = [(0, 0)]
+        used_context_keys.append("ground_monitors")
 
     for source_key in context_source_keys:
         if source_key not in conditioned.testing:
@@ -102,6 +101,7 @@ def build_task_loaders(
         testing_context.append(conditioned.testing[source_key])
         training_sampling.append("all")
         testing_sampling.append("all")
+        used_context_keys.append(source_key)
 
     feature_names = _configured_auxiliary_features(configuration)
     training_aux = _build_time_auxiliary_data(
@@ -111,16 +111,19 @@ def build_task_loaders(
         _dataset_times(testing_target), feature_names
     )
 
+    time_freq = time_frequency(configuration)
     training_loader = factory(
         context=training_context,
         target=training_target,
         aux_at_targets=training_aux,
         links=links,
+        time_freq=time_freq,
     )
     testing_loader = factory(
         context=testing_context,
         target=testing_target,
         aux_at_targets=testing_aux,
+        time_freq=time_freq,
     )
     return TaskLoaderBundle(
         training=training_loader,
@@ -132,9 +135,7 @@ def build_task_loaders(
         links=links,
         training_aux_at_targets=training_aux,
         testing_aux_at_targets=testing_aux,
-        context_source_keys=(
-            ["ground_monitors"] if ground_context_enabled else []
-        ) + context_source_keys,
+        context_source_keys=used_context_keys,
     )
 
 
@@ -216,14 +217,12 @@ def _normalize_task_times(data: Any) -> Any:
     return data
 
 
-def _fill_missing_values(data: Any) -> Any:
-    """Keep valid target coordinates when another pollutant is unavailable."""
+def time_frequency(configuration: Mapping[str, Any]) -> str:
+    """Return the DeepSensor time unit used for TaskLoader time offsets."""
 
-    if isinstance(data, pd.DataFrame):
-        return data.fillna(0.0)
-    if isinstance(data, xr.Dataset):
-        return data.fillna(0.0)
-    return data
+    return str(
+        configuration.get("deepsensor", {}).get("task_loader", {}).get("time_freq", "h")
+    )
 
 
 def _configured_auxiliary_features(configuration: Mapping[str, Any]) -> set[str]:
@@ -253,6 +252,8 @@ def _build_time_auxiliary_data(
     if not features:
         return None
     times = pd.DatetimeIndex(pd.to_datetime(times, utc=True))
+    # Time-only features are spatially uniform, so a single placeholder grid
+    # point is sufficient: DeepSensor samples it by nearest-neighbour lookup.
     values: dict[str, tuple[tuple[str, str, str], np.ndarray]] = {}
     hours = times.hour.to_numpy() + times.minute.to_numpy() / 60.0
     weekdays = times.day_of_week.to_numpy()

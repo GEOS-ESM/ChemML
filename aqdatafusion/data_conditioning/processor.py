@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import logging
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Iterator, Mapping, Optional
 
 import numpy as np
 import pandas as pd
 import xarray as xr
+
+_LOGGER = logging.getLogger(__name__)
+_CANONICAL_DIMENSIONS = ("time", "lat", "lon")
+_ALLOWED_DIMENSION_SETS = {("time", "lat", "lon"), ("lat", "lon")}
 
 
 class DataProcessorManager:
@@ -47,8 +53,9 @@ class DataProcessorManager:
         latitude = bounds.get("latitude")
         longitude = bounds.get("longitude")
         if latitude and longitude:
-            kwargs["x1_map"] = tuple(float(value) for value in latitude)
-            kwargs["x2_map"] = tuple(float(value) for value in longitude)
+            kwargs["x1_map"], kwargs["x2_map"] = _equal_span_coordinate_maps(
+                latitude, longitude
+            )
         return factory(**kwargs)
 
     def fit(
@@ -118,26 +125,24 @@ class DataProcessorManager:
             self._passthrough_variables = saved.get("passthrough_variables", {})
         if loader is not None:
             return loader(str(directory))
+        # DeepSensor restores its full saved configuration from the folder.
+        return factory(str(directory))
 
-        config_name = getattr(factory, "config_fname", "data_processor_config.json")
-        config_path = directory / config_name
-        if not config_path.exists():
-            raise RuntimeError(
-                f"saved DataProcessor does not provide a load() method and "
-                f"its configuration file is missing: {config_path}"
-            )
-        saved_config = json.loads(config_path.read_text(encoding="utf-8"))
-        coordinates = saved_config.get("coords", {})
-        processor = factory(
-            x1_name=coordinates.get("x1", {}).get("name", "lat"),
-            x2_name=coordinates.get("x2", {}).get("name", "lon"),
-            x1_map=tuple(coordinates["x1"]["map"]),
-            x2_map=tuple(coordinates["x2"]["map"]),
-        )
-        processor.config = saved_config
-        processor.x1_map = tuple(coordinates["x1"]["map"])
-        processor.x2_map = tuple(coordinates["x2"]["map"])
-        return processor
+    def unnormalise_values(
+        self, processor: Any, var_id: str, values: Any, *, add_offset: bool = True
+    ) -> Any:
+        """Unnormalise prediction values for one variable.
+
+        Set ``add_offset=False`` for scale-only quantities such as standard
+        deviations, matching DeepSensor's own prediction unnormalisation.
+        Variables passed through without normalisation (see
+        ``_degenerate_variables``) have no DeepSensor normalisation parameters,
+        so their values are already in original units and are returned as-is.
+        """
+
+        if any(var_id in names for names in self._passthrough_variables.values()):
+            return np.asarray(values, dtype=float)
+        return processor.map_array(values, var_id, unnorm=True, add_offset=add_offset)
 
     def fit_or_load(
         self,
@@ -174,22 +179,42 @@ class DataProcessorManager:
         return DataProcessor
 
 
-def _prepare_processor_data(data: Any) -> Any:
-    """Adapt column-form monitor frames to DeepSensor's index contract."""
+def _equal_span_coordinate_maps(
+    latitude: Any, longitude: Any
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Return DeepSensor coordinate maps with equal latitude/longitude spans.
 
-    if isinstance(data, (xr.Dataset, xr.DataArray)):
-        coordinate_names = {"time", "lat", "lon"}
-        extra_dimensions = [dimension for dimension in data.dims if dimension not in coordinate_names]
-        for dimension in extra_dimensions:
-            data = data.isel({dimension: 0}, drop=True)
-        if isinstance(data, xr.Dataset):
-            allowed = {
-                ("time", "lat", "lon"),
-                ("lat", "lon"),
-            }
-            data = data[
-                [name for name, variable in data.data_vars.items() if tuple(variable.dims) in allowed]
-            ]
+    DeepSensor requires x1 and x2 mappings of identical range.  The larger of
+    the two spans is used for both, anchored at each axis's lower bound.
+    """
+
+    lat_min, lat_max = (float(value) for value in latitude)
+    lon_min, lon_max = (float(value) for value in longitude)
+    span = max(lat_max - lat_min, lon_max - lon_min)
+    if span <= 0:
+        raise ValueError("region bounds must have increasing latitude and longitude")
+    return (lat_min, lat_min + span), (lon_min, lon_min + span)
+
+
+def _prepare_processor_data(data: Any) -> Any:
+    """Adapt monitor frames and gridded data to DeepSensor's data contract.
+
+    Extra gridded dimensions, such as GEOS-CF ``forecast_lead_day``, are
+    expanded into separate variables (``<name>_<dim>_<value>``) so every value
+    remains available as a context channel.  Variables that still cannot be
+    represented on a time/lat/lon grid are excluded with a warning.
+    """
+
+    if isinstance(data, xr.DataArray):
+        extra = [dim for dim in data.dims if dim not in _CANONICAL_DIMENSIONS]
+        if not extra:
+            return data
+        if data.name is None:
+            raise ValueError("an unnamed DataArray with extra dimensions cannot be processed")
+        data = data.to_dataset()
+    if isinstance(data, xr.Dataset):
+        return _prepare_dataset(data)
+    if not isinstance(data, pd.DataFrame):
         return data
     if not isinstance(data, pd.DataFrame):
         return data
@@ -202,6 +227,58 @@ def _prepare_processor_data(data: Any) -> Any:
     if "site_id" in frame.columns:
         frame = frame.drop(columns=["site_id"])
     return frame.set_index(required).sort_index()
+
+
+def _prepare_dataset(dataset: xr.Dataset) -> xr.Dataset:
+    """Expand extra dimensions into variables and drop unsupported variables."""
+
+    extra_dims = sorted(
+        {dim for variable in dataset.data_vars.values() for dim in variable.dims}
+        - set(_CANONICAL_DIMENSIONS)
+    )
+    expanded = dataset.drop_dims(extra_dims, errors="ignore") if extra_dims else dataset
+    for name, variable in dataset.data_vars.items():
+        variable_extra = [dim for dim in variable.dims if dim in extra_dims]
+        if not variable_extra:
+            continue
+        for new_name, selected in _expand_extra_dimensions(name, variable, variable_extra):
+            if new_name in expanded.data_vars:
+                raise ValueError(f"expanded variable name {new_name!r} already exists")
+            expanded[new_name] = selected
+
+    unsupported = [
+        name
+        for name, variable in expanded.data_vars.items()
+        if tuple(variable.dims) not in _ALLOWED_DIMENSION_SETS
+    ]
+    if unsupported:
+        _LOGGER.warning(
+            "excluding variables that cannot be represented on a time/lat/lon grid: %s",
+            unsupported,
+        )
+        expanded = expanded.drop_vars(unsupported)
+    return expanded
+
+
+def _expand_extra_dimensions(
+    name: str, variable: xr.DataArray, dims: list[str]
+) -> Iterator[tuple[str, xr.DataArray]]:
+    """Yield one variable per combination of values along the extra dimensions."""
+
+    labels = {
+        dim: (
+            variable[dim].values
+            if dim in variable.coords
+            else np.arange(variable.sizes[dim])
+        )
+        for dim in dims
+    }
+    for positions in itertools.product(*(range(len(labels[dim])) for dim in dims)):
+        indexers = dict(zip(dims, positions))
+        suffix = "".join(
+            f"_{dim}_{labels[dim][position]}" for dim, position in indexers.items()
+        )
+        yield f"{name}{suffix}", variable.isel(indexers, drop=True)
 
 
 def _degenerate_variables(data: Any) -> list[str]:

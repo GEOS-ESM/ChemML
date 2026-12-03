@@ -112,3 +112,28 @@ def test_build_task_loaders_can_omit_ground_monitor_context():
     assert result.training_context_sampling == ["all"]
     assert result.links is None
     assert len(_FakeTaskLoader.instances[0].kwargs["context"]) == 1
+
+
+def test_build_task_loaders_reports_only_context_sources_actually_used():
+    _FakeTaskLoader.instances = []
+    conditioned = _conditioned(use_as_context=False)
+    conditioned.testing.pop("GEOS-CF")
+    result = build_task_loaders(
+        conditioned, _configuration(use_as_context=False), task_loader_factory=_FakeTaskLoader
+    )
+
+    assert result.context_source_keys == []
+    assert len(_FakeTaskLoader.instances[0].kwargs["context"]) == 0
+
+
+def test_build_task_loaders_uses_configured_time_frequency_and_keeps_missing_targets():
+    _FakeTaskLoader.instances = []
+    configuration = _configuration()
+    configuration["deepsensor"] = {"task_loader": {"time_freq": "h"}}
+    conditioned = _conditioned()
+    conditioned.testing["ground_monitors"].iloc[0, 0] = np.nan
+    build_task_loaders(conditioned, configuration, task_loader_factory=_FakeTaskLoader)
+
+    assert all(instance.kwargs["time_freq"] == "h" for instance in _FakeTaskLoader.instances)
+    testing_target = _FakeTaskLoader.instances[1].kwargs["target"]
+    assert testing_target.isna().any().any()

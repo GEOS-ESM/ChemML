@@ -18,6 +18,7 @@ from aqdatafusion.data_conditioning.task_loaders import (
     _output_variables,
     _select_variables,
     _task_loader_factory,
+    time_frequency,
 )
 from aqdatafusion.data_management import DatabaseManager
 from aqdatafusion.forecasting import ConvNPWrapper
@@ -113,10 +114,12 @@ def run_model_application(
         for target_id in target_ids:
             variable = _unprefixed_variable(target_id)
             for statistic in ("mean", "std"):
-                values = processor.map_array(
-                    prediction[target_id][statistic].values,
+                # Standard deviations are scale-only; the mean offset is not applied.
+                values = processor_manager.unnormalise_values(
+                    processor,
                     target_id,
-                    unnorm=True,
+                    prediction[target_id][statistic].values,
+                    add_offset=statistic == "mean",
                 )
                 output.setdefault(f"{variable}_{statistic}", []).append(
                     xr.DataArray(
@@ -127,10 +130,10 @@ def run_model_application(
                     ).expand_dims(time=[pd.Timestamp(timestamp).tz_localize(None)])
                 )
             for sample_index in range(n_samples):
-                values = processor.map_array(
-                    prediction[target_id][f"sample_{sample_index}"].values,
+                values = processor_manager.unnormalise_values(
+                    processor,
                     target_id,
-                    unnorm=True,
+                    prediction[target_id][f"sample_{sample_index}"].values,
                 )
                 output.setdefault(f"{variable}_sample_{sample_index}", []).append(
                     xr.DataArray(
@@ -201,7 +204,12 @@ def _application_loaders(
             .get("feature_engineering", {}).get("additional_features", [])
         }
     )
-    loader = factory(context=context, target=target_grid[outputs], aux_at_targets=aux)
+    loader = factory(
+        context=context,
+        target=target_grid[outputs],
+        aux_at_targets=aux,
+        time_freq=time_frequency(configuration),
+    )
     return TaskLoaderBundle(
         training=loader,
         testing=loader,

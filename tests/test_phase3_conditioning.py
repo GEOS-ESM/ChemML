@@ -68,8 +68,12 @@ def test_processor_adapter_supports_monitor_frames_and_auxiliary_xarray_dims() -
         },
     )
     prepared_dataset = _prepare_processor_data(dataset)
-    assert list(prepared_dataset.data_vars) == ["value"]
-    assert prepared_dataset["value"].dims == ("time", "lat", "lon")
+    assert list(prepared_dataset.data_vars) == [
+        "value_forecast_lead_day_0",
+        "value_forecast_lead_day_1",
+    ]
+    assert prepared_dataset["value_forecast_lead_day_1"].dims == ("time", "lat", "lon")
+    assert float(prepared_dataset["value_forecast_lead_day_1"].max()) == 1.0
 
 
 def test_satellite_features_fit_on_training_and_support_missing_hour_slots() -> None:
@@ -390,3 +394,31 @@ def test_spatial_training_site_count_balances_test_reuse() -> None:
     counts = pd.Series(tested).value_counts()
     assert set(counts.index) == set(sites)
     assert counts.max() - counts.min() <= 1
+
+
+def test_data_processor_manager_uses_equal_coordinate_spans(tmp_path) -> None:
+    captured = {}
+
+    def factory(**kwargs):
+        captured.update(kwargs)
+        return _FakeProcessor("lat", "lon")
+
+    configuration = {
+        "filepaths": {"working": {"models_directory": str(tmp_path)}},
+        "region": {"bounds": {"latitude": [33.0, 35.0], "longitude": [-85.0, -82.0]}},
+    }
+    DataProcessorManager(configuration, factory=factory).create()
+
+    assert captured["x1_map"] == (33.0, 36.0)
+    assert captured["x2_map"] == (-85.0, -82.0)
+
+
+def test_unnormalise_values_can_scale_standard_deviation_without_offset() -> None:
+    class _Processor:
+        def map_array(self, values, var_id, unnorm=False, add_offset=True):
+            return values * 2.0 + (10.0 if add_offset else 0.0)
+
+    manager = DataProcessorManager({})
+    processor = _Processor()
+    assert manager.unnormalise_values(processor, "var", np.array([1.0]))[0] == 12.0
+    assert manager.unnormalise_values(processor, "var", np.array([1.0]), add_offset=False)[0] == 2.0
