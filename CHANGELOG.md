@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
   lookahead, and maximum-window settings through
   `aqdatafusion.inputs.<source>.incremental_update`. VIIRS uses a 21-day
   lookback and a 14-day publication latency.
+- Rolling-window look-ahead is now zero by default and is set per input.
+  Only GEOS-CF, a forecast, overrides it to five days, so observation sources
+  no longer request future timestamps.
 - Database updates request only the contiguous runs of missing timestamps
   instead of the whole interval, so existing data are not downloaded again.
 - Sources with `publication_latency_days` record unavailable timestamps in

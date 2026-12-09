@@ -176,6 +176,8 @@ semantics are described in [docs/user_guide.md](user_guide.md).
 - Database update defaults, including the `fill_missing` conflict policy.
 - Rolling database-update windows, including lookback/lookahead durations,
   UTC hourly alignment, and a maximum-window safeguard.
+- Global `lookahead_days` defaults to zero, because only forecast inputs have
+  future times. GEOS-CF overrides it to five days.
 - Optional per-input overrides under `inputs.<source>.incremental_update`:
   `lookback_days`, `lookahead_days`, `max_window_days`, and
   `publication_latency_days`. Unset values fall back to the global settings.

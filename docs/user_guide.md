@@ -89,8 +89,10 @@ print(result["report"])
 
 The rolling window is controlled by `database.incremental_update` in
 `config/aqdatafusion/aqdatafusion_config.yaml`. The example configuration looks
-back two days and forward five days, aligned to the current UTC hour, and
-rejects windows longer than 14 days. A cron or NCCS wrapper can invoke this
+back two days for every source, aligned to the current UTC hour, and rejects
+windows longer than 14 days. Only forecast inputs look ahead: GEOS-CF
+overrides `lookahead_days` to five days, while observation sources use zero
+so that they never request future timestamps. A cron or NCCS wrapper can invoke this
 mode at the desired cadence; the repository includes a Bash scheduler
 entry point described below.
 

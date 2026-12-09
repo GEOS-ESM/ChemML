@@ -89,14 +89,14 @@ def _window_from_settings(
         raise ValueError("incremental_update.time_alignment must be 'hour'")
     try:
         lookback_days = float(settings.get("lookback_days", 2))
-        lookahead_days = float(settings.get("lookahead_days", 5))
+        lookahead_days = float(settings.get("lookahead_days", 0))
         max_window_days = float(settings.get("max_window_days", 14))
     except (TypeError, ValueError) as error:
         raise ValueError(
             "incremental update day settings must be numeric"
         ) from error
-    if lookback_days < 0 or lookahead_days <= 0:
-        raise ValueError("lookback_days must be non-negative and lookahead_days must be positive")
+    if lookback_days < 0 or lookahead_days < 0:
+        raise ValueError("lookback_days and lookahead_days must be non-negative")
     window_days = lookback_days + lookahead_days
     if max_window_days <= 0 or window_days > max_window_days:
         raise ValueError(
@@ -148,7 +148,9 @@ def run_incremental_database_update(
 
     Each source uses the global ``database.incremental_update`` settings unless
     ``aqdatafusion.inputs.<source>.incremental_update`` overrides them, for
-    example to look further back for a source with slow publication.
+    example to look further back for a source with slow publication, or to
+    look ahead for a forecast source such as GEOS-CF. The global look-ahead is
+    zero, so observation sources never request future timestamps.
 
     ``now`` is injectable for deterministic tests; production callers should
     omit it so the system UTC time is used. Scheduling this explicit function
