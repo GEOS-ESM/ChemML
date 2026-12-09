@@ -32,12 +32,27 @@ def _utc_times(values: Any) -> pd.DatetimeIndex:
     return pd.DatetimeIndex(pd.to_datetime(values, utc=True, errors="coerce"))
 
 
+def is_database_partition_path(path: Path) -> bool:
+    """Return False for staging and editor-autosave copies of partitions.
+
+    Files under ``.tmp`` are in-progress downloads. Files under
+    ``.ipynb_checkpoints`` or named ``*-checkpoint*`` are Jupyter autosave
+    copies. Neither is a database partition.
+    """
+
+    if ".tmp" in path.parts or ".ipynb_checkpoints" in path.parts:
+        return False
+    return "-checkpoint" not in path.name
+
+
 def _files(directory: Path, file_format: str) -> list[Path]:
     suffix = ".csv" if file_format == "csv" else ".nc"
     if not directory.exists():
         return []
     return sorted(
-        path for path in directory.rglob(f"*{suffix}") if ".tmp" not in path.parts
+        path
+        for path in directory.rglob(f"*{suffix}")
+        if is_database_partition_path(path)
     )
 
 

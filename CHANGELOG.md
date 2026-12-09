@@ -65,6 +65,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Database catalogs and integrity scans skip `.ipynb_checkpoints` and
+  `*-checkpoint*` autosave copies, as well as `.tmp` staging files, so editor
+  copies are no longer reported as unmatched partitions.
 - VIIRS preprocessing retains days for which granules were returned but
   quality control removed every pixel, storing them as NaN timestamps rather
   than dropping them and implying the data were unpublished.

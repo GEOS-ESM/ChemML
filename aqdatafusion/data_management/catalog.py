@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional
 
+from aqdatafusion.data_management.integrity import is_database_partition_path
+
 
 class DatasetCatalog:
     """Build and persist a confirmation catalog for one configured source.
@@ -29,7 +31,7 @@ class DatasetCatalog:
             return []
         return sorted(
             path for path in self.directory.rglob(f"*{suffix}")
-            if ".tmp" not in path.parts
+            if is_database_partition_path(path)
         )
 
     def _entry(self, path: Path) -> Dict[str, Any]:
