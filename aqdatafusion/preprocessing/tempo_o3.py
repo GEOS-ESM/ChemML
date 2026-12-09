@@ -10,7 +10,7 @@ import pandas as pd
 import xarray as xr
 
 from aqdatafusion.contracts import DatasetBundle
-from aqdatafusion.preprocessing.tempo_grid import normalize_tempo_grid
+from aqdatafusion.preprocessing.tempo_grid import grid_axis, normalize_tempo_grid
 
 
 class TempoO3ProfilePreprocessor:
@@ -104,10 +104,8 @@ def _request_timestamp(value: Any) -> np.datetime64 | None:
 def _empty_dataset(configuration: Mapping[str, Any]) -> xr.Dataset:
     bounds = configuration["region"]["bounds"]
     resolution = float(configuration["input_data"]["datasets"]["TEMPO_O3"]["regridding"].get("latlon_resolution", 0.04))
-    lat_count = int(np.ceil((bounds["latitude"][1] - bounds["latitude"][0]) / resolution - 1.0e-9))
-    lon_count = int(np.ceil((bounds["longitude"][1] - bounds["longitude"][0]) / resolution - 1.0e-9))
-    lat = bounds["latitude"][0] + (np.arange(lat_count) + 0.5) * resolution
-    lon = bounds["longitude"][0] + (np.arange(lon_count) + 0.5) * resolution
+    lat = grid_axis(bounds["latitude"], resolution)
+    lon = grid_axis(bounds["longitude"], resolution)
     variables = {
         f"ozone_profile_layer_{layer}": (("time", "lat", "lon"), np.empty((0, len(lat), len(lon))))
         for layer in _profile_layers(configuration["input_data"]["datasets"]["TEMPO_O3"])

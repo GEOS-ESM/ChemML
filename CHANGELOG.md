@@ -65,6 +65,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- TEMPO grid normalization snaps the target grid's lower edge to the native
+  lattice. Region bounds that are not whole multiples of the cell size, such as
+  MEX latitude 18.5 at 0.04 degrees, previously placed every target center half
+  a cell from the native centers and discarded all TEMPO O₃ rows.
 - Database catalogs and integrity scans skip `.ipynb_checkpoints` and
   `*-checkpoint*` autosave copies, as well as `.tmp` staging files, so editor
   copies are no longer reported as unmatched partitions.

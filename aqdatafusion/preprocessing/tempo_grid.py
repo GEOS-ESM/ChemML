@@ -31,8 +31,8 @@ def normalize_tempo_grid(
         source.get("regridding", {}).get("latlon_resolution", 0.02)
     )
     bounds = configuration["region"]["bounds"]
-    latitude = _grid_axis(bounds["latitude"], resolution)
-    longitude = _grid_axis(bounds["longitude"], resolution)
+    latitude = grid_axis(bounds["latitude"], resolution)
+    longitude = grid_axis(bounds["longitude"], resolution)
 
     current = dataset[list(variables)]
     lat_indices = _nearest_indices(
@@ -60,10 +60,21 @@ def normalize_tempo_grid(
     return current.reindex(lat=latitude, lon=longitude)
 
 
-def _grid_axis(bounds: Sequence[float], resolution: float) -> np.ndarray:
+def grid_axis(bounds: Sequence[float], resolution: float) -> np.ndarray:
+    """Return cell centers covering ``bounds`` on the native TEMPO lattice.
+
+    The lower edge is snapped down to a whole multiple of ``resolution`` so
+    that the centers coincide with native TEMPO centers, which sit at half-cell
+    offsets from the lattice. Without this, a region bound that is not itself
+    a lattice multiple (for example 18.5 with 0.04-degree cells) places every
+    target center half a cell from the source coordinates, and all source rows
+    are discarded.
+    """
+
     start, end = map(float, bounds)
-    count = int(np.ceil((end - start) / resolution - 1.0e-9))
-    return start + (np.arange(count, dtype=float) + 0.5) * resolution
+    first_edge = np.floor(start / resolution + 1.0e-9)
+    count = int(np.ceil((end - first_edge * resolution) / resolution - 1.0e-9))
+    return first_edge * resolution + (np.arange(count, dtype=float) + 0.5) * resolution
 
 
 def _nearest_indices(
@@ -80,4 +91,4 @@ def _nearest_indices(
     return np.where(valid, indices, -1)
 
 
-__all__ = ["normalize_tempo_grid"]
+__all__ = ["grid_axis", "normalize_tempo_grid"]
