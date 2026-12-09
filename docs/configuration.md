@@ -176,6 +176,11 @@ semantics are described in [docs/user_guide.md](user_guide.md).
 - Database update defaults, including the `fill_missing` conflict policy.
 - Rolling database-update windows, including lookback/lookahead durations,
   UTC hourly alignment, and a maximum-window safeguard.
+- Optional per-input overrides under `inputs.<source>.incremental_update`:
+  `lookback_days`, `lookahead_days`, `max_window_days`, and
+  `publication_latency_days`. Unset values fall back to the global settings.
+  `publication_latency_days` controls when an unavailable timestamp stops being
+  requested; leave it unset for sources where retrying is always appropriate.
 - Operational report retention, configured by
   `database.operational_logging.retain_days` (365 days by default). Reports
   are written beneath the resolved `filepaths.working.logs_directory`.

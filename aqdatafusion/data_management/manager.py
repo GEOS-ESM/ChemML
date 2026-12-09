@@ -102,6 +102,53 @@ def _normalize_xarray_time(dataset: Any, time_name: str) -> Any:
     return dataset.assign_coords({time_name: timestamps.tz_localize(None)})
 
 
+ATTEMPTS_FILENAME = ".acquisition_attempts.json"
+
+
+def _now_utc() -> pd.Timestamp:
+    return pd.Timestamp.now(tz="UTC")
+
+
+def source_incremental_settings(
+    configuration: Mapping[str, Any], source_key: Optional[str] = None
+) -> Dict[str, Any]:
+    """Return incremental-update settings, applying any per-source overrides.
+
+    Global settings come from ``aqdatafusion.database.incremental_update``.
+    ``aqdatafusion.inputs.<source>.incremental_update`` may override any of
+    them for one source, for example a longer ``lookback_days`` for a dataset
+    that is published with a delay.
+    """
+
+    aqdatafusion = configuration.get("aqdatafusion", {}) or {}
+    settings = aqdatafusion.get("database", {}).get("incremental_update", {})
+    if not isinstance(settings, Mapping):
+        raise ValueError("aqdatafusion.database.incremental_update must be a mapping")
+    if source_key is None:
+        return dict(settings)
+    inputs = aqdatafusion.get("inputs", {}) or {}
+    entry = inputs.get(source_key) if isinstance(inputs, Mapping) else None
+    overrides = entry.get("incremental_update") if isinstance(entry, Mapping) else None
+    if overrides is None:
+        return dict(settings)
+    if not isinstance(overrides, Mapping):
+        raise ValueError(
+            f"aqdatafusion.inputs.{source_key}.incremental_update must be a mapping"
+        )
+    return {**settings, **overrides}
+
+
+def _carries_records(data: Any) -> bool:
+    """Return whether acquired data contain at least one timestamp."""
+
+    if isinstance(data, pd.DataFrame):
+        return not data.empty
+    sizes = getattr(data, "sizes", None)
+    if sizes is None:
+        return True
+    return int(sizes.get("time", 0)) > 0
+
+
 class DatabaseManager:
     """Maintain partitioned CSV/NetCDF databases for configured sources.
 
@@ -863,6 +910,159 @@ class DatabaseManager:
             written.append(str(target))
         return written
 
+    def _time_step(self, source: Mapping[str, Any]) -> Any:
+        """Return the spacing between consecutive expected timestamps."""
+
+        time_config = source.get("time", {})
+        availability = time_config.get("availability", {})
+        if isinstance(availability, Mapping) and availability.get("mode") == "yearly":
+            return pd.DateOffset(years=1)
+        if time_config.get("aggregation") == "daily_mean":
+            return pd.Timedelta(days=1)
+        return pd.Timedelta(time_config.get("frequency", "1h"))
+
+    def _request_runs(
+        self, missing: Iterable[Any], source: Mapping[str, Any]
+    ) -> list[tuple[pd.Timestamp, pd.Timestamp, list[pd.Timestamp]]]:
+        """Group missing timestamps into contiguous acquisition requests.
+
+        Each run returns ``(start, end, times)`` where ``end`` is exclusive and
+        lies one expected-timestamp step after the last missing time.
+        """
+
+        if source.get("time", {}).get("aggregation") == "daily_mean":
+            times = sorted({_utc(value).normalize() for value in missing})
+        else:
+            times = sorted({_utc(value) for value in missing})
+        if not times:
+            return []
+        step = self._time_step(source)
+        runs: list[list[pd.Timestamp]] = []
+        current = [times[0]]
+        for value in times[1:]:
+            if value <= current[-1] + step:
+                current.append(value)
+            else:
+                runs.append(current)
+                current = [value]
+        runs.append(current)
+        if isinstance(step, pd.DateOffset):
+            return [(run[0], run[-1] + step, run) for run in runs]
+        # Align requests to whole steps so that centered timestamps (for
+        # example 00:30 for hourly data) still cover their full interval.
+        return [
+            (run[0].floor(step), run[-1].floor(step) + step, run) for run in runs
+        ]
+
+    def _publication_latency_days(self, source_key: str) -> Optional[float]:
+        value = source_incremental_settings(self.configuration, source_key).get(
+            "publication_latency_days"
+        )
+        if value is None:
+            return None
+        try:
+            latency = float(value)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"{source_key}: publication_latency_days must be numeric"
+            ) from error
+        if latency < 0:
+            raise ValueError(f"{source_key}: publication_latency_days must be non-negative")
+        return latency
+
+    def _attempt_timestamp(self, value: Any, source: Mapping[str, Any]) -> pd.Timestamp:
+        timestamp = _utc(value)
+        if source.get("time", {}).get("aggregation") == "daily_mean":
+            timestamp = timestamp.normalize()
+        return timestamp
+
+    def _read_attempts(self, directory: Path) -> dict[str, str]:
+        path = directory / ATTEMPTS_FILENAME
+        if not path.exists():
+            return {}
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def _write_attempts(self, directory: Path, attempts: Mapping[str, str]) -> None:
+        path = directory / ATTEMPTS_FILENAME
+        staged = directory / f"{ATTEMPTS_FILENAME}.tmp"
+        staged.write_text(json.dumps(attempts, indent=2, sort_keys=True), encoding="utf-8")
+        staged.replace(path)
+
+    def _settled_times(
+        self,
+        missing: Iterable[Any],
+        attempts: Mapping[str, str],
+        source: Mapping[str, Any],
+        latency_days: float,
+    ) -> list[Any]:
+        """Return missing times whose source had time to publish and still returned nothing.
+
+        A timestamp is settled when an attempt was made at least
+        ``latency_days`` after it. Settled timestamps are not requested again.
+        """
+
+        latency = pd.Timedelta(days=latency_days)
+        settled = []
+        for value in missing:
+            timestamp = self._attempt_timestamp(value, source)
+            attempted = attempts.get(timestamp.isoformat())
+            if attempted and _utc(attempted) - timestamp >= latency:
+                settled.append(value)
+        return settled
+
+    def _record_bundle(
+        self,
+        source_key: str,
+        bundle: DatasetBundle,
+        report: "DatabaseUpdateReport",
+        source_report: Dict[str, Any],
+        stage: str,
+    ) -> None:
+        source_report.setdefault("errors", []).extend(list(bundle.errors))
+        bundle_warnings = bundle.metadata.get("warnings", [])
+        if isinstance(bundle_warnings, list) and bundle_warnings:
+            source_report.setdefault("warnings", []).extend(list(bundle_warnings))
+            for warning in bundle_warnings:
+                message = (
+                    warning.get("message", str(warning))
+                    if isinstance(warning, Mapping)
+                    else str(warning)
+                )
+                report.warnings.append(f"{source_key}: {message}")
+                self.logger.warning("%s %s warning: %s", source_key, stage, warning)
+        if stage == "acquisition":
+            for issue in bundle.errors:
+                self.logger.warning("%s acquisition issue: %s", source_key, issue)
+
+    def _acquire_prepared(
+        self,
+        source_key: str,
+        source: Mapping[str, Any],
+        adapter: Any,
+        request: DataRequest,
+        report: "DatabaseUpdateReport",
+        source_report: Dict[str, Any],
+    ) -> Any:
+        """Acquire one request and apply source preprocessing."""
+
+        incoming = adapter.acquire(request, self.configuration)
+        if incoming is None:
+            return None
+        if isinstance(incoming, DatasetBundle):
+            preliminary_site = incoming.metadata.get("preliminary_site_column")
+            validate_site_coordinates(
+                incoming.data,
+                source,
+                "acquisition output",
+                site_id_name=preliminary_site,
+            )
+            self._record_bundle(source_key, incoming, report, source_report, "acquisition")
+        preprocessor = self.preprocessors.get(source_key, GenericPreprocessor(source_key))
+        incoming = preprocessor.preprocess(incoming, self.configuration)
+        if isinstance(incoming, DatasetBundle):
+            self._record_bundle(source_key, incoming, report, source_report, "preprocessing")
+        return incoming
+
     def update(
         self,
         start_time: Any,
@@ -871,8 +1071,13 @@ class DatabaseManager:
         source_keys: Optional[Sequence[str]] = None,
         conflict_policy: str = "fill_missing",
         override: bool = False,
+        source_windows: Optional[Mapping[str, Sequence[Any]]] = None,
     ) -> DatabaseUpdateReport:
-        """Update enabled sources for the half-open interval ``[start, end)``."""
+        """Update enabled sources for the half-open interval ``[start, end)``.
+
+        ``source_windows`` maps a source key to its own ``(start, end)``
+        interval. Sources without an entry use ``start_time`` and ``end_time``.
+        """
         if _utc(end_time) <= _utc(start_time):
             raise ValueError("end_time must be after start_time")
         if conflict_policy not in {
@@ -885,6 +1090,12 @@ class DatabaseManager:
         if override:
             conflict_policy = "replace_partition"
         start, end = _utc(start_time), _utc(end_time)
+        windows: dict[str, tuple[pd.Timestamp, pd.Timestamp]] = {}
+        for key, bounds in (source_windows or {}).items():
+            window_start, window_end = _utc(bounds[0]), _utc(bounds[1])
+            if window_end <= window_start:
+                raise ValueError(f"{key}: end_time must be after start_time")
+            windows[key] = (window_start, window_end)
         report = DatabaseUpdateReport(start.isoformat(), end.isoformat())
         inputs = self.configuration.get("aqdatafusion", {}).get("inputs", {})
         configured = self.configuration.get("input_data", {}).get("datasets", {})
@@ -909,14 +1120,21 @@ class DatabaseManager:
             directory = self._source_directory(source_key)
             temp = directory / ".tmp" / run_id
             temp.mkdir(parents=True, exist_ok=True)
+            source_start, source_end = windows.get(source_key, (start, end))
             source_report: Dict[str, Any] = {
                 "status": "checked",
                 "missing_timestamps": [],
                 "written_files": [],
             }
+            if source_key in windows:
+                source_report["window"] = {
+                    "start_time": source_start.isoformat(),
+                    "end_time": source_end.isoformat(),
+                }
+            adapter = None
             try:
                 existing = self._read_database(source_key, source)
-                expected = self._expected_times(source, start, end)
+                expected = self._expected_times(source, source_start, source_end)
                 observed = self._observed_times(existing, source)
                 tolerance = source.get("time", {}).get("tolerance", "0s")
                 missing_site_ids: list[str] = []
@@ -926,96 +1144,99 @@ class DatabaseManager:
                     )
                 else:
                     missing = self._missing_times(expected, observed, tolerance, source)
+                latency_days = self._publication_latency_days(source_key)
+                attempts = self._read_attempts(directory) if latency_days is not None else {}
+                all_missing = list(missing)
+                settled: list[Any] = []
+                if latency_days is not None and len(missing):
+                    settled = self._settled_times(missing, attempts, source, latency_days)
+                    settled_set = set(settled)
+                    missing = pd.DatetimeIndex(
+                        [value for value in missing if value not in settled_set]
+                    )
                 source_report["missing_timestamps"] = [
                     value.isoformat() for value in missing
                 ]
+                source_report["settled_unavailable_timestamps"] = [
+                    value.isoformat() for value in settled
+                ]
                 source_report["missing_site_ids"] = missing_site_ids
-                incoming = None
+                current = existing
+                acquired = False
+                prepared: list[Any] = []
                 if len(missing):
                     adapter = self.data_sources.get(
                         source_key, UnavailableDataSource(source_key)
                     )
-                    request = DataRequest(
-                        source_key,
-                        self.configuration.get("region", {}).get("region_code", ""),
-                        source.get("variables", []),
-                        start.to_pydatetime(),
-                        end.to_pydatetime(),
-                        {
-                            "missing_timestamps": source_report["missing_timestamps"],
-                            "missing_site_ids": missing_site_ids,
-                            "temporary_directory": str(temp),
-                        },
-                    )
-                    incoming = adapter.acquire(request, self.configuration)
-                    if incoming is not None:
-                        if isinstance(incoming, DatasetBundle):
-                            preliminary_site = incoming.metadata.get("preliminary_site_column")
-                            validate_site_coordinates(
-                                incoming.data,
-                                source,
-                                "acquisition output",
-                                site_id_name=preliminary_site,
-                            )
-                            source_report["errors"] = list(incoming.errors)
-                            bundle_warnings = incoming.metadata.get("warnings", [])
-                            if isinstance(bundle_warnings, list) and bundle_warnings:
-                                source_report["warnings"] = list(bundle_warnings)
-                                for warning in bundle_warnings:
-                                    message = (
-                                        warning.get("message", str(warning))
-                                        if isinstance(warning, Mapping)
-                                        else str(warning)
-                                    )
-                                    report.warnings.append(f"{source_key}: {message}")
-                                    self.logger.warning("%s acquisition warning: %s", source_key, warning)
-                            for issue in incoming.errors:
-                                self.logger.warning(
-                                    "%s acquisition issue: %s", source_key, issue
-                                )
-                        preprocessor = self.preprocessors.get(
-                            source_key, GenericPreprocessor(source_key)
+                    for run_start, run_end, run_times in self._request_runs(missing, source):
+                        request = DataRequest(
+                            source_key,
+                            self.configuration.get("region", {}).get("region_code", ""),
+                            source.get("variables", []),
+                            run_start.to_pydatetime(),
+                            run_end.to_pydatetime(),
+                            {
+                                "missing_timestamps": [value.isoformat() for value in run_times],
+                                "missing_site_ids": missing_site_ids,
+                                "temporary_directory": str(temp),
+                            },
                         )
-                        incoming = preprocessor.preprocess(incoming, self.configuration)
-                        if isinstance(incoming, DatasetBundle):
-                            source_report["errors"] = list(incoming.errors)
-                            bundle_warnings = incoming.metadata.get("warnings", [])
-                            if isinstance(bundle_warnings, list) and bundle_warnings:
-                                source_report["warnings"] = list(bundle_warnings)
-                                for warning in bundle_warnings:
-                                    message = (
-                                        warning.get("message", str(warning))
-                                        if isinstance(warning, Mapping)
-                                        else str(warning)
-                                    )
-                                    report.warnings.append(f"{source_key}: {message}")
-                                    self.logger.warning("%s preprocessing warning: %s", source_key, warning)
-                if incoming is not None:
-                    merged = self._merge(existing, incoming, source, conflict_policy)
-                    if isinstance(incoming, DatasetBundle):
-                        incoming_data = incoming.data
-                    else:
-                        incoming_data = incoming
-                    if isinstance(incoming_data, pd.DataFrame) and incoming_data.empty:
+                        incoming = self._acquire_prepared(
+                            source_key, source, adapter, request, report, source_report
+                        )
+                        acquired = True
+                        if incoming is None:
+                            continue
+                        prepared.append(incoming)
+                        current = self._merge(current, incoming, source, conflict_policy)
+                if prepared:
+                    has_records = any(
+                        _carries_records(item.data if isinstance(item, DatasetBundle) else item)
+                        for item in prepared
+                    )
+                    if not has_records:
                         source_report["status"] = "no_data"
                     else:
                         source_report["written_files"] = self._write(
-                            source_key, source, merged, temp
+                            source_key, source, current, temp
                         )
                         cleanup = getattr(adapter, "cleanup", None)
-                        if callable(cleanup) and isinstance(incoming, DatasetBundle):
-                            try:
-                                cleanup(incoming)
-                                source_report["temporary_files_cleaned"] = True
-                            except OSError as error:
-                                source_report["temporary_files_cleaned"] = False
-                                source_report.setdefault("warnings", []).append(
-                                    f"Temporary-file cleanup failed: {error}"
-                                )
-                                report.warnings.append(
-                                    f"{source_key}: temporary-file cleanup failed: {error}"
-                                )
+                        for item in prepared:
+                            if callable(cleanup) and isinstance(item, DatasetBundle):
+                                try:
+                                    cleanup(item)
+                                    source_report["temporary_files_cleaned"] = True
+                                except OSError as error:
+                                    source_report["temporary_files_cleaned"] = False
+                                    source_report.setdefault("warnings", []).append(
+                                        f"Temporary-file cleanup failed: {error}"
+                                    )
+                                    report.warnings.append(
+                                        f"{source_key}: temporary-file cleanup failed: {error}"
+                                    )
                         source_report["status"] = "updated"
+                if latency_days is not None and acquired:
+                    observed_after = self._observed_times(current, source)
+                    remaining = self._missing_times(
+                        pd.DatetimeIndex(all_missing), observed_after, tolerance, source
+                    )
+                    requested_keys = {
+                        self._attempt_timestamp(value, source).isoformat()
+                        for value in all_missing
+                    }
+                    remaining_keys = {
+                        self._attempt_timestamp(value, source).isoformat()
+                        for value in remaining
+                    }
+                    now_text = _now_utc().isoformat()
+                    attempts = {
+                        key: value
+                        for key, value in attempts.items()
+                        if key not in requested_keys or key in remaining_keys
+                    }
+                    for key in remaining_keys:
+                        attempts[key] = now_text
+                    self._write_attempts(directory, attempts)
                 catalog = DatasetCatalog(
                     source_key,
                     directory,

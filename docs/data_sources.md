@@ -89,6 +89,12 @@ geolocation to latitude/longitude, and applies the configured moderate filter:
 valid AOD values from 0 through 6 and `AOD_QA & 3 <= 1`. Valid 750 m pixels
 are averaged onto the 0.01-degree target grid before daily aggregation.
 
+A day is retained whenever a granule was returned for it, even if quality
+control removed every pixel. Such a day is stored with NaN values, so the
+database distinguishes "published but fully filtered" from "not yet
+published". The configured source uses a 14-day publication latency and a
+21-day rolling lookback; see the [user guide](user_guide.md).
+
 ## PACE OCI trace gases
 
 ChemML accesses `PACE_OCI_L2_TRGAS` through `earthaccess`. The preprocessor

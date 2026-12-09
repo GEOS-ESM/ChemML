@@ -63,6 +63,36 @@ def test_incremental_update_uses_aligned_rolling_window(monkeypatch, tmp_path):
     assert result["operational_report_path"].endswith(".txt")
 
 
+def test_incremental_update_applies_per_source_lookback(monkeypatch, tmp_path):
+    configuration = _configuration(tmp_path)
+    configuration["aqdatafusion"]["inputs"] = {
+        "VIIRS": {
+            "enabled": True,
+            "incremental_update": {"lookback_days": 21, "max_window_days": 26},
+        },
+        "GEOS-CF": {"enabled": True},
+    }
+    manager = RecordingManager(configuration)
+    monkeypatch.setattr(
+        "aqdatafusion.orchestration.database_update.DatabaseManager",
+        lambda configuration, **kwargs: manager,
+    )
+
+    result = run_incremental_database_update(
+        configuration,
+        now="2026-11-18T19:00:00Z",
+        source_keys=["GEOS-CF", "VIIRS"],
+    )
+
+    start, end, options = manager.calls[0]
+    windows = options["source_windows"]
+    assert start == pd.Timestamp("2026-10-28T19:00:00Z").to_pydatetime()
+    assert end == pd.Timestamp("2026-11-23T19:00:00Z").to_pydatetime()
+    assert windows["VIIRS"][0] == pd.Timestamp("2026-10-28T19:00:00Z")
+    assert windows["GEOS-CF"][0] == pd.Timestamp("2026-11-16T19:00:00Z")
+    assert result["incremental_update"]["sources"]["VIIRS"]["lookback_days"] == 21
+
+
 def test_incremental_update_rejects_window_over_maximum():
     configuration = _configuration()
     configuration["aqdatafusion"]["database"]["incremental_update"]["max_window_days"] = 6

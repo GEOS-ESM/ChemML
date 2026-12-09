@@ -42,6 +42,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Rolling database updates accept per-input overrides of the lookback,
+  lookahead, and maximum-window settings through
+  `aqdatafusion.inputs.<source>.incremental_update`. VIIRS uses a 21-day
+  lookback and a 14-day publication latency.
+- Database updates request only the contiguous runs of missing timestamps
+  instead of the whole interval, so existing data are not downloaded again.
+- Sources with `publication_latency_days` record unavailable timestamps in
+  `.acquisition_attempts.json` and stop re-requesting them once an attempt
+  has been made at least that many days after the timestamp.
 - `run_aqdatafusion()` now supports explicit and rolling database-update modes.
 - Source-specific adapter registration moved from `DatabaseManager` into a
   reusable registry.
@@ -56,6 +65,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- VIIRS preprocessing retains days for which granules were returned but
+  quality control removed every pixel, storing them as NaN timestamps rather
+  than dropping them and implying the data were unpublished.
 - DeepSensor DataProcessor wrapper: region bounds are mapped with equal
   latitude/longitude spans, saved processors reload through DeepSensor's native
   folder loader, and extra gridded dimensions such as GEOS-CF

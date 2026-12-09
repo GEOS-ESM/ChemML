@@ -553,6 +553,20 @@ per-operation text reports and does not remove the general experiment log.
 Each source result also records its elapsed wall time in seconds, both in the
 structured report and in the source summary section of the text report.
 
+Each source in a rolling update uses the global
+`database.incremental_update` window unless its entry under `inputs` in
+`config/aqdatafusion/aqdatafusion_config.yaml` overrides it. VIIRS, for example,
+looks back 21 days because its granules are published about one to two weeks
+after acquisition. All sources are still written by one update call and one
+operational report. Within each window, only the contiguous runs of missing
+timestamps are requested, so already-stored days are not downloaded again.
+
+A source with `publication_latency_days` records each unavailable timestamp in
+`.acquisition_attempts.json` inside its data directory. The timestamp is not
+requested again once an attempt has been made at least that many days after
+it. Before that point, it is retried on each run. Until a timestamp settles,
+the integrity check continues to report it as unavailable.
+
 ### Schedule rolling database updates
 
 The repository includes `scripts/update_database_incremental.sh` as a

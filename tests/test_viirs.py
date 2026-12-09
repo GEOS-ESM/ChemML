@@ -40,7 +40,7 @@ def _configuration():
     }
 
 
-def _write_granule(path: Path) -> None:
+def _write_granule(path: Path, qa_values=None) -> None:
     radius = 6371007.181
     central = np.radians(-70.0)
     latitudes = np.array([33.10, 33.20])
@@ -69,7 +69,9 @@ def _write_granule(path: Path) -> None:
         science.scale_factor = 0.001
         science[:] = np.array([[[0.10, 0.10], [0.10, 0.10]], [[0.30, 0.30], [0.30, 0.30]]])
         qa = fields.createVariable("AOD_QA", "u2", ("DIM_ORBIT", "YDim", "XDim"), fill_value=0)
-        qa[:] = np.array([[[1, 1], [1, 1]], [[1, 3], [1, 3]]], dtype=np.uint16)
+        if qa_values is None:
+            qa_values = np.array([[[1, 1], [1, 1]], [[1, 3], [1, 3]]], dtype=np.uint16)
+        qa[:] = qa_values
         root.setncattr("TimeStamp", "20261221720,20261221810")
         root.setncattr(
             "GRingLongitude",
@@ -95,6 +97,19 @@ def test_viirs_preprocessing_filters_regrids_and_selects_timestamp(tmp_path: Pat
     assert float(result.data.optical_depth_055.max()) == 0.2
     assert int(result.data.optical_depth_055.notnull().sum()) == 4
     assert result.metadata["timestamps_utc"] is True
+
+
+def test_viirs_retains_day_when_qa_removes_every_pixel(tmp_path: Path) -> None:
+    granule = tmp_path / "VJ219A2.A2026122.h30v05.002.test.h5"
+    _write_granule(granule, qa_values=np.full((2, 2, 2), 3, dtype=np.uint16))
+    result = ViirsAodPreprocessor().preprocess(
+        DatasetBundle("VIIRS", [granule], {}), _configuration()
+    )
+
+    assert result.data.sizes == {"time": 1, "lat": 20, "lon": 20}
+    assert result.data.time.values[0] == np.datetime64("2026-05-02T17:30:00")
+    assert int(result.data.optical_depth_055.notnull().sum()) == 0
+    assert result.metadata["days_without_valid_pixels"] == 1
 
 
 def test_viirs_acquisition_falls_back_to_concept_id(monkeypatch, tmp_path: Path) -> None:

@@ -19,6 +19,13 @@ inputs:
     enabled: true
   VIIRS:
     enabled: true
+    # Per-source overrides of database.incremental_update. VJ219A2 granules
+    # are published about 7-12 days after acquisition, so the rolling window
+    # looks back 21 days and keeps retrying unpublished dates for 14 days.
+    incremental_update:
+      lookback_days: 21
+      max_window_days: 26
+      publication_latency_days: 14
   PACE:
     enabled: true
   TEMPO_NO2:

@@ -21,7 +21,12 @@ SOURCE_VARIABLE = "Optical_Depth_055"
 
 
 class ViirsAodPreprocessor:
-    """Apply configured VJ219A2 QC and produce daily gridded AOD."""
+    """Apply configured VJ219A2 QC and produce daily gridded AOD.
+
+    A day is retained whenever a granule was returned for it, even if quality
+    control removed every pixel. Such days carry NaN values so that the
+    database records that data were published but filtered out.
+    """
 
     source_key = "VIIRS"
 
@@ -38,10 +43,14 @@ class ViirsAodPreprocessor:
         end_time = pd.Timestamp(requested_end) if requested_end else None
         frames: list[pd.DataFrame] = []
         valid_times: dict[pd.Timestamp, int] = {}
+        observed_times: list[pd.Timestamp] = []
         statistics: list[dict[str, Any]] = []
         for file_name in dataset.data:
-            frame, stats = _read_and_filter(Path(file_name), quality, configuration)
+            frame, stats, orbit_times = _read_and_filter(Path(file_name), quality, configuration)
             statistics.append(stats)
+            observed_times.extend(
+                value for value in orbit_times if _within(value, start_time, end_time)
+            )
             if frame.empty:
                 continue
             if start_time is not None:
@@ -59,7 +68,7 @@ class ViirsAodPreprocessor:
                 )
             )
 
-        if not frames:
+        if not frames and not observed_times:
             return DatasetBundle(
                 self.source_key,
                 _empty_dataset(configuration),
@@ -73,16 +82,27 @@ class ViirsAodPreprocessor:
                 list(dataset.errors),
             )
 
-        combined = pd.concat(frames, ignore_index=True)
-        combined["date"] = pd.to_datetime(combined["time"], utc=True).dt.normalize().dt.tz_localize(None)
-        days = pd.DatetimeIndex(sorted(combined["date"].unique()))
-        daily = combined.groupby(["date", "lat", "lon"], as_index=False)[VARIABLE].mean()
-        data = daily.set_index(["date", "lat", "lon"])[VARIABLE].to_xarray()
-        data = data.reindex(
-            date=days,
-            lat=_lat_centers(configuration),
-            lon=_lon_centers(configuration),
-        ).rename(date="time")
+        lat_centers = _lat_centers(configuration)
+        lon_centers = _lon_centers(configuration)
+        valid_days: set[pd.Timestamp] = set()
+        if frames:
+            combined = pd.concat(frames, ignore_index=True)
+            combined["date"] = pd.to_datetime(combined["time"], utc=True).dt.normalize().dt.tz_localize(None)
+            valid_days = set(pd.DatetimeIndex(combined["date"].unique()))
+        observed_days = {_utc_day(value) for value in observed_times}
+        days = pd.DatetimeIndex(sorted(valid_days | observed_days))
+        if frames:
+            daily = combined.groupby(["date", "lat", "lon"], as_index=False)[VARIABLE].mean()
+            grid = daily.set_index(["date", "lat", "lon"])[VARIABLE].to_xarray().reindex(
+                date=days, lat=lat_centers, lon=lon_centers
+            )
+        else:
+            grid = xr.DataArray(
+                np.full((len(days), len(lat_centers), len(lon_centers)), np.nan),
+                coords={"date": days, "lat": lat_centers, "lon": lon_centers},
+                dims=("date", "lat", "lon"),
+            )
+        data = grid.rename(date="time")
         timestamps = []
         for day in days:
             candidates = [
@@ -92,11 +112,13 @@ class ViirsAodPreprocessor:
             ]
             if candidates:
                 timestamp = max(candidates)[1]
-                timestamps.append(
-                    (timestamp.floor("h") + pd.Timedelta(minutes=30)).tz_localize(None)
-                )
             else:
-                timestamps.append(day + pd.Timedelta(hours=12, minutes=30))
+                same_day = [value for value in observed_times if _utc_day(value) == day]
+                if not same_day:
+                    timestamps.append(day + pd.Timedelta(hours=12, minutes=30))
+                    continue
+                timestamp = min(same_day)
+            timestamps.append((timestamp.floor("h") + pd.Timedelta(minutes=30)).tz_localize(None))
         result = xr.Dataset({VARIABLE: data}).assign_coords(time=timestamps)
         metadata = {
             **dataset.metadata,
@@ -106,13 +128,27 @@ class ViirsAodPreprocessor:
             "statistics": statistics,
             "daily_aggregation": "mean after quality control and 0.01-degree spatial regridding",
             "timestamp_selection": "UTC center of overpass hour with most valid source pixels per day",
+            "days_without_valid_pixels": int(len(days) - len(valid_days)),
         }
         return DatasetBundle(self.source_key, result, metadata, list(dataset.errors))
 
 
+def _within(value: Any, start: pd.Timestamp | None, end: pd.Timestamp | None) -> bool:
+    timestamp = pd.Timestamp(value)
+    if start is not None and timestamp < start:
+        return False
+    if end is not None and timestamp >= end:
+        return False
+    return True
+
+
+def _utc_day(value: Any) -> pd.Timestamp:
+    return pd.Timestamp(value).tz_convert("UTC").normalize().tz_localize(None)
+
+
 def _read_and_filter(
     path: Path, quality: Mapping[str, Any], configuration: Mapping[str, Any]
-) -> tuple[pd.DataFrame, dict[str, Any]]:
+) -> tuple[pd.DataFrame, dict[str, Any], list[pd.Timestamp]]:
     with Dataset(path) as root:
         grid = root.groups["HDFEOS"].groups["GRIDS"].groups["grid750m"]
         x = np.asarray(grid.variables["XDim"][:])
@@ -163,7 +199,7 @@ def _read_and_filter(
         "region_pixels": region_count,
         "qc_valid_pixels": qc_count,
         "orbit_count": len(timestamps),
-    }
+    }, timestamps
 
 
 def _timestamps(root: Any) -> list[pd.Timestamp]:
