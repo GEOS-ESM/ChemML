@@ -11,6 +11,12 @@ import xarray as xr
 from netCDF4 import Dataset
 
 from aqdatafusion.contracts import DatasetBundle
+from aqdatafusion.utils.goes_geometry import (
+    fixed_grid_latlon,
+    projection_constants,
+    region_mask,
+    region_window,
+)
 from aqdatafusion.utils.regridding import regrid_irregular_to_grid
 
 
@@ -123,16 +129,30 @@ def _read_and_filter(
     satellite: str,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     with Dataset(path) as root:
-        aod = _array(root.variables["AOD"])
-        dqf = _array(root.variables["DQF"])
         x = np.asarray(root.variables["x"][:], dtype=float)
         y = np.asarray(root.variables["y"][:], dtype=float)
         projection = root.variables["goes_imager_projection"]
-        latitude, longitude = _fixed_grid_latlon(x, y, projection)
+        constants = projection_constants(
+            {name: projection.getncattr(name) for name in projection.ncattrs()}
+        )
         timestamp = pd.to_datetime(
             root.getncattr("time_coverage_start"), utc=True, format="mixed"
         )
-        region = _region_mask(latitude, longitude, configuration)
+        window = region_window(x, y, constants, configuration["region"]["bounds"])
+        if window is None:
+            stats = {
+                "file": path.name,
+                "satellite": satellite,
+                "time": timestamp.isoformat(),
+                "region_pixels": 0,
+                "qc_valid_pixels": 0,
+            }
+            return pd.DataFrame(columns=["lat", "lon", "time", VARIABLE, "satellite"]), stats
+        rows, columns = window
+        aod = _array(root.variables["AOD"][rows, columns])
+        dqf = _array(root.variables["DQF"][rows, columns])
+        latitude, longitude = fixed_grid_latlon(x[columns], y[rows], constants)
+        region = region_mask(latitude, longitude, configuration["region"]["bounds"])
         dqf_max = int(quality.get("dqf_max", 1))
         aod_min = float(quality.get("aod_min", 0.0))
         aod_max = float(quality.get("aod_max", 5.0))
@@ -169,54 +189,6 @@ def _array(variable: Any) -> np.ndarray:
     if np.ma.isMaskedArray(values):
         values = values.astype(float).filled(np.nan)
     return np.asarray(values, dtype=float).squeeze()
-
-
-def _fixed_grid_latlon(
-    x: np.ndarray, y: np.ndarray, projection: Any
-) -> tuple[np.ndarray, np.ndarray]:
-    attrs = getattr(projection, "attrs", None) or getattr(projection, "__dict__", {})
-    height = float(attrs["perspective_point_height"]) + float(attrs["semi_major_axis"])
-    equatorial = float(attrs["semi_major_axis"])
-    polar = float(attrs["semi_minor_axis"])
-    origin = float(attrs["longitude_of_projection_origin"])
-    X, Y = np.meshgrid(x, y)
-    coefficient_a = np.sin(X) ** 2 + np.cos(X) ** 2 * (
-        np.cos(Y) ** 2 + (equatorial**2 / polar**2) * np.sin(Y) ** 2
-    )
-    coefficient_b = -2 * height * np.cos(X) * np.cos(Y)
-    coefficient_c = height**2 - equatorial**2
-    discriminant = coefficient_b**2 - 4 * coefficient_a * coefficient_c
-    with np.errstate(invalid="ignore", divide="ignore"):
-        radius = np.where(
-            discriminant >= 0,
-            (-coefficient_b - np.sqrt(np.maximum(discriminant, 0)))
-            / (2 * coefficient_a),
-            np.nan,
-        )
-        s_x = radius * np.cos(X) * np.cos(Y)
-        s_y = -radius * np.sin(X)
-        s_z = radius * np.cos(X) * np.sin(Y)
-        latitude = np.degrees(
-            np.arctan(
-                (equatorial**2 / polar**2)
-                * s_z
-                / np.sqrt((height - s_x) ** 2 + s_y**2)
-            )
-        )
-        longitude = origin - np.degrees(np.arctan2(s_y, height - s_x))
-    return latitude, longitude
-
-
-def _region_mask(latitude: np.ndarray, longitude: np.ndarray, configuration: Mapping[str, Any]) -> np.ndarray:
-    bounds = configuration["region"]["bounds"]
-    return (
-        np.isfinite(latitude)
-        & np.isfinite(longitude)
-        & (latitude >= float(bounds["latitude"][0]))
-        & (latitude < float(bounds["latitude"][1]))
-        & (longitude >= float(bounds["longitude"][0]))
-        & (longitude < float(bounds["longitude"][1]))
-    )
 
 
 def _timestamp(value: Any) -> pd.Timestamp | None:

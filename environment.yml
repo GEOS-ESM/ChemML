@@ -10,6 +10,9 @@ dependencies:
   - dask
   # NetCDF backend used for gridded database partitions.
   - netcdf4>=1.6
+  # HDF5 byte-range access for partial reads of remote GOES-ABI granules.
+  - h5py>=3.8
+  - h5netcdf>=1.1
   - scipy
   - matplotlib
   - cartopy

@@ -224,4 +224,6 @@ datasets:
       mode: "remote"
       temporary_directory: ".tmp"
       product: "ABI-L2-AODC"
+      product_coverage: {latitude: [14.6, 56.6], longitude: [-151.6, -53.0]}
+      fallback_product: "ABI-L2-AODF"
       satellite_order: ["noaa-goes19", "noaa-goes16", "noaa-goes18", "noaa-goes17"]

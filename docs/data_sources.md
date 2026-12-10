@@ -180,13 +180,34 @@ Local NCCS access and end-to-end GEOS-CF validation remain deployment tasks.
 ## GOES-ABI
 
 GOES-ABI AOD is acquired from the public NOAA `noaa-goes19`, `noaa-goes16`,
-`noaa-goes18`, and `noaa-goes17` S3 buckets using the `ABI-L2-AODC` CONUS
-product. The adapter checks those satellites in configured order, stages all
-available candidate granules for each hour, and the preprocessor selects the
-first satellite with valid regional retrievals. It converts the GOES fixed
-grid to latitude/longitude, retains `DQF <= 1`, rejects fill and out-of-range
-AOD values, regrids to the configured target grid (0.02 degrees by default),
-and averages to UTC hourly timestamps centered at `:30`. GEMS, GCAS,
+`noaa-goes18`, and `noaa-goes17` S3 buckets. The primary product is the
+`ABI-L2-AODC` CONUS-sector product, which is used only when the region lies
+entirely within its footprint (approximately 14.6 to 56.6 degrees N and 151.6
+to 53.0 degrees W). Otherwise the adapter uses the `ABI-L2-AODF` full-disk
+product, which covers the GOES field of view (not the whole globe) and is a
+superset of the CONUS sector. The product selection and footprint are set by
+`access.product`, `access.product_coverage`, and `access.fallback_product` in
+the GOES-ABI input configuration. The adapter checks the satellites in
+configured order, stages all available candidate granules for each hour, and
+the preprocessor selects the first satellite with valid regional retrievals.
+
+Only the region's pixels are transferred. Each granule is read through HDF5
+byte-range requests (`h5py`/`h5netcdf`), and a local subset is written with the
+raw values and CF attributes unchanged. The window is found from a coarse
+sample of the fixed grid and padded by one sample stride, so every pixel inside
+the region is retained. Granules with no pixel inside the region are not
+staged. The preprocessor also evaluates geolocation only inside that window.
+For SCL, a full-disk granule shrinks from about 43 MB to about 0.06 MB.
+
+The adapter converts the GOES fixed grid to latitude/longitude, retains
+`DQF <= 1`, rejects fill and out-of-range AOD values, regrids to the configured
+target grid (0.02 degrees by default), and averages to UTC hourly timestamps
+centered at `:30`.
+
+If the region is not visible from a configured satellite, the acquisition
+records the visible fraction in `field_of_regard` metadata. It adds a warning
+when the region is outside the field of regard for all configured satellites,
+or only partly inside it. GEMS, GCAS,
 and TEMPO PM2.5 are deferred beyond the immediate Phase 2 implementation
 scope; TEMPO PM2.5 is expected to become available around April 2027.
 

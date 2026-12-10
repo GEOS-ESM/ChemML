@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- GOES-ABI acquisition selects the `ABI-L2-AODF` full-disk product when the
+  region lies outside the `ABI-L2-AODC` CONUS-sector footprint (2026-12-10).
+  Previously, regions such as SCL (Santiago) returned no GOES-ABI data.
+- GOES-ABI acquisition transfers only the region's pixels, using HDF5
+  byte-range reads, and the preprocessor geolocates only the region window
+  (2026-12-10). A full-disk granule for SCL shrinks from about 43 MB to about
+  0.06 MB.
+- GOES-ABI acquisition warns when the region lies outside the GOES field of
+  regard for all configured satellites, or only partly inside it (2026-12-10).
+
+### Added (dependencies)
+
+- `h5py` and `h5netcdf` for partial reads of remote GOES granules (2026-12-10).
+
 ### Added
 
 - Retrospective `model_evaluation` mode with multi-pollutant prediction output,

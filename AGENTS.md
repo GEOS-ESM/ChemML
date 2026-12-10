@@ -25,6 +25,7 @@ This repository is under active development as a set of codes implementing a mac
 - `aqdatafusion/utils/logging.py` contains shared console/file logging and credential redaction.
 - `aqdatafusion/utils/plotting.py` contains shared Cartopy-backed data maps and offline-safe Natural Earth cache handling.
 - `aqdatafusion/utils/operational_logging.py` writes human-readable per-run database-update reports and removes expired operational reports according to configured retention.
+- `aqdatafusion/utils/goes_geometry.py` contains the shared GOES fixed-grid geolocation, region-window selection, and field-of-regard calculations used by the GOES-ABI acquisition and preprocessing.
 - `aqdatafusion/utils/regridding.py` contains the generic irregular-point to
   latitude/longitude-grid regridder. Future source preprocessors should use
   this utility for regridding rather than duplicating source-specific binning
@@ -45,7 +46,7 @@ This repository is under active development as a set of codes implementing a mac
 - `aqdatafusion/data_acquisition/tempo.py` and `aqdatafusion/preprocessing/tempo.py` provide the implemented TEMPO NO₂ DAP4/OpenDAP ingest, including resumable subset caching.
 - `aqdatafusion/data_acquisition/tempo_o3.py` and `aqdatafusion/preprocessing/tempo_o3.py` provide the implemented configurable-layer TEMPO O₃ Profile DAP4/OpenDAP ingest.
 - `aqdatafusion/data_acquisition/land_cover.py` and `aqdatafusion/preprocessing/land_cover.py` provide the implemented MCD12Q1 yearly land-cover ingest, including source-year fallback and categorical regridding from the native sinusoidal grid.
-- `aqdatafusion/data_acquisition/goes_abi.py` and `aqdatafusion/preprocessing/goes_abi.py` provide the implemented NOAA S3 GOES-ABI AOD ingest, including ordered GOES-19/16/18/17 fallback, fixed-grid geolocation, DQF filtering, configurable 0.02-degree regridding, and hourly center-timestamp aggregation.
+- `aqdatafusion/data_acquisition/goes_abi.py` and `aqdatafusion/preprocessing/goes_abi.py` provide the implemented NOAA S3 GOES-ABI AOD ingest, including AODC CONUS/AODF full-disk product selection, ordered GOES-19/16/18/17 fallback, fixed-grid geolocation, DQF filtering, configurable 0.02-degree regridding, and hourly center-timestamp aggregation.
 - `aqdatafusion/data_acquisition/geos_cf.py` and `aqdatafusion/preprocessing/geos_cf.py` provide the GEOS-CF v2 analysis/forecast ingest, including chunked public OpenDAP access, optional NCCS-local access, native-grid processing, and `forecast_lead_day` indexing. Local/NCCS end-to-end validation remains an environment-specific task tracked in `PROJECT.md`.
 - `aqdatafusion/preprocessing/generic.py` contains shared fill-value and basic quality-control preprocessing.
 - `aqdatafusion/contracts.py` contains the shared data contracts (`DataRequest`,
