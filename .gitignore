@@ -1,8 +1,9 @@
 # ChemML specific
-config/credentials.yaml
+config/testing*.yaml
 config/credentials/credentials.yaml
-config/regions/ATL.yaml
-config/testing_config.yaml
+config/regions/???.yaml
+config/aqdatafusion/aqdatafusion_config_*.yaml
+config/inputs/input_data_config_*.yaml
 *.nc
 *.nc4
 data/
@@ -10,6 +11,7 @@ models/
 outputs/
 logs/
 scratch/
+scripts/update_database_incremental_*.sh
 
 # Python
 __pycache__/
