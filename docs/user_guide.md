@@ -2,7 +2,7 @@
 
 ChemML is under active development. Configuration validation, bounded and
 incremental input-data database updates, operational reports, and scheduler
-support are available. AirNow, OpenAQ, TROPOMI, VIIRS, PACE, TEMPO, MCD12Q1,
+support are available. AirNow, OpenAQ, SINAICA, TROPOMI, VIIRS, PACE, TEMPO, MCD12Q1,
 and GOES-ABI acquisition and preprocessing paths are implemented; GEOS-CF
 ingestion is developed. See [PROJECT.md](../PROJECT.md) for
 implementation-testing status. Model training, forecasting,
@@ -253,10 +253,11 @@ report = run_database_update(
 ### Update a ground-monitor database
 
 For a region whose configuration sets
-`region.ground_monitoring.provider: AirNow` or `OpenAQ`, the database manager
+`region.ground_monitoring.provider: AirNow`, `OpenAQ`, or `SINAICA`, the database manager
 registers the corresponding acquisition and preprocessing implementations
 automatically. Only one ground-monitor provider is active for a region. Use the
-local credentials file and select only `ground_monitors` while testing:
+local credentials file for AirNow/OpenAQ and select only `ground_monitors`
+while testing. SINAICA requires no credentials:
 
 ```python
 from aqdatafusion.config_management.configuration import load_configuration
@@ -296,6 +297,19 @@ queries the sensor-specific v3 measurements endpoint. It converts PM2.5 and
 PM10 to µg/m³ and trace gases to ppb, applies the same configured bounds as
 AirNow, and reconciles multiple sensors by filling missing values and selecting
 the highest sensor ID when valid values conflict.
+
+For SINAICA, set `ground_monitoring.provider: "SINAICA"` in the local region
+configuration, reference that region from the master configuration, and load
+with `require_credentials=False`. Use the same bounded update call above.
+The adapter discovers stations live and requests hourly automatic data only.
+Validated readings take priority over crude readings after applying explicit
+OpenAQ-aligned UTC midpoint mappings and numeric QC. Timestamp rules currently
+cover Valle de Mexico network 119; other networks are reported and skipped.
+Unknown source-quality flags remain an explicit limitation. See
+[Data Sources](data_sources.md#sinaica) and
+[Configuration](configuration.md#input-data-configuration) for details of the mappings and
+settings. Do not mix provider archives in the same existing ground-monitor
+directory: use a separate configured path when comparing or changing providers.
 
 The default behavior fills missing timestamps and values and replaces an
 existing point-monitor record when the same unique site ID and timestamp are

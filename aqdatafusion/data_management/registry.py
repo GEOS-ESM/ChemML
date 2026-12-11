@@ -75,7 +75,7 @@ def _lazy_preprocessor(module_name: str, class_name: str) -> PreprocessorFactory
 
 def _ground_monitoring_enabled(configuration: Mapping[str, Any]) -> bool:
     provider = configuration.get("region", {}).get("ground_monitoring", {}).get("provider")
-    return str(provider).casefold() in {"airnow", "openaq"}
+    return str(provider).casefold() in {"airnow", "openaq", "sinaica"}
 
 
 def _ground_monitoring_acquisition(logger: logging.Logger) -> Any:
@@ -120,6 +120,11 @@ def _ground_registration(configuration: Mapping[str, Any]) -> SourceRegistration
         return SourceRegistration(_airnow_acquisition, _airnow_preprocessor)
     if provider == "openaq":
         return SourceRegistration(_openaq_acquisition, _openaq_preprocessor)
+    if provider == "sinaica":
+        return SourceRegistration(
+            _lazy_acquisition("aqdatafusion.data_acquisition.sinaica", "SinaicaDataSource"),
+            _lazy_preprocessor("aqdatafusion.preprocessing.sinaica", "SinaicaPreprocessor"),
+        )
     return SourceRegistration(
         _ground_monitoring_acquisition,
         _ground_monitoring_preprocessor,

@@ -27,7 +27,7 @@ point-data CSV partitions are merged into the database.
 ## OpenAQ
 
 OpenAQ is the alternative ground-monitor provider. Each region selects either
-OpenAQ or AirNow through `region.ground_monitoring.provider`; both providers
+OpenAQ, AirNow, or SINAICA through `region.ground_monitoring.provider`; these providers
 use the shared `ground_monitors` configuration and archive schema, and are not
 acquired simultaneously for the same region.
 
@@ -50,6 +50,38 @@ accepted without warning. Conflicting valid values produce a structured
 warning, and the value from the sensor with the highest ID is retained. The
 preprocessed result is written as the shared standardized point-data CSV
 database and handled by the generic database manager.
+
+## SINAICA
+
+SINAICA is a public, credential-free ground-monitor provider for Mexico. Its
+live station export (`archivoEstaciones.php`) is an HTML table despite its XLS
+content type. The adapter selects automatic and mixed stations inside the
+region bounds, including currently inactive stations for historical requests.
+Station incorporation flags are not used to exclude available data. It requests
+only PM2.5, PM10, NO2, O3, SO2, and CO, in bounded inclusive-date chunks from
+`lib/libd/cnxn.php` (`getDatos`). `soloValidados=1` selects validated data;
+omitting this flag returns crude data even if `tipoDatos=V` is supplied.
+Manual/daily and moving-average products are not requested.
+
+Both streams are normalized before reconciliation. OpenAQ comparisons of three
+Valle de Mexico stations in June and December 2025 establish UTC midpoints as
+source date/hour plus 5h30m for crude, 6h30m for validated gases, and 7h30m for
+validated particles. These are empirical, pollutant-specific reporting-label
+mappings, not universal timezones. Configured per-network rules make this
+assumption explicit; unknown networks are reported and skipped. The selected
+OpenAQ reference supersedes conflicting website UTC notices. Future historical
+or other-network use should first validate the mappings against paired data.
+
+Gases are converted from ppm to ppb; particles retain micrograms per cubic
+meter. Numeric QC uses the shared configured bounds. Usable validated values
+take priority, with crude filling null, absent, or QC-rejected values at the
+same normalized UTC midpoint. Source flags have no authoritative mapping yet:
+their counts and an explicit warning are retained, not interpreted as universal
+validity codes. This fallback can reintroduce a numerically acceptable crude
+value where validation removed it; operators must account for that limitation.
+Selected-stream counts and timestamp rules are retained in bundle metadata.
+Conflicting values within one stream raise an error rather than silently
+choosing one. Output uses the shared point-data schema and database manager.
 
 ## TROPOMI
 

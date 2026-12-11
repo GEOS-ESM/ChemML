@@ -12,7 +12,7 @@ PM2.5, ozone, and NO₂ forecasts at user-defined spatial resolution.
 
 The configuration system, partitioned input-data database, integrity checks,
 incremental updates, operational reports, and scheduled-update entry point are
-implemented. AirNow, OpenAQ, VIIRS, TROPOMI, PACE, TEMPO NO₂/O₃ Profiles,
+implemented. AirNow, OpenAQ, SINAICA, VIIRS, TROPOMI, PACE, TEMPO NO₂/O₃ Profiles,
 MCD12Q1 land cover, and GOES-ABI ingestion paths are implemented. GEOS-CF
 ingestion is developed; see [PROJECT.md](PROJECT.md) for implementation-testing
 status.
@@ -122,7 +122,7 @@ Existing demonstrations are under `docs/examples/deepsensor_demo/` and
 
 ## Data sources
 
-The current ingest scope includes AirNow and OpenAQ ground observations;
+The current ingest scope includes AirNow, OpenAQ, and SINAICA ground observations;
 TROPOMI, VIIRS, PACE, TEMPO, MCD12Q1, and GOES-ABI satellite products; and
 GEOS-CF numerical model data. GEMS, GCAS, and TEMPO PM2.5 remain deferred.
 Access methods, preprocessing, and configurable defaults are summarized in

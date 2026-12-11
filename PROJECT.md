@@ -154,6 +154,10 @@ databases for all configured input sources.
   land cover, including database integration and source-specific regression
   coverage.
 - [x] Validate GEOS-CF remote OpenDAP database updates.
+- [x] Add SINAICA hourly automatic-monitor ingest with validated/crude
+  reconciliation and OpenAQ-aligned timestamps for Valle de Mexico. Validate
+  a two-week MEX database update and exact last-week OpenAQ overlap; other
+  networks' timestamp calibration and quality-flag interpretation remain open.
 - [x] Complete GEOS-CF local NCCS and end-to-end database-update validation.
 - [x] Common data acquisition functionality, including integrity verification,
   coordinate checks, shared regridding, structured acquisition errors, empty

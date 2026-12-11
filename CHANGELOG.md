@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- SINAICA hourly ground-monitor acquisition with live station discovery,
+  validated-first crude fallback, and explicit OpenAQ-aligned stream/pollutant
+  timestamp rules for Valle de Mexico (2026-12-11). Other networks are reported
+  and skipped until their timestamp mappings are calibrated.
 - Retrospective `model_evaluation` mode with multi-pollutant prediction output,
   optional posterior samples, GEOS-CF and nearest-monitor baselines, and
   fold-specific validation files.

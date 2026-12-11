@@ -148,10 +148,23 @@ also attempted for regions where that Natural Earth layer is available.
   `site_coordinate_tolerance`. These identify the stable site column and the
   maximum allowed coordinate difference for generic site-coordinate checks.
 - `ground_monitoring.provider` selects the ground-data provider. Regions with
-  provider `AirNow` or `OpenAQ` automatically use the corresponding ChemML
-  acquisition and preprocessing implementations. Only one ground-monitor
+  provider `AirNow`, `OpenAQ`, or `SINAICA` automatically use the corresponding
+  ChemML acquisition and preprocessing implementations. Only one ground-monitor
   provider is active for a region; other providers require their own registered
   adapters.
+
+For SINAICA, `datasets.ground_monitors.sinaica.timestamp_rules` maps network IDs
+to total source-label-to-UTC-midpoint offsets in minutes: `crude_midpoint_minutes`,
+`validated_gas_midpoint_minutes`, and `validated_particle_midpoint_minutes`.
+The OpenAQ-calibrated Valle de Mexico network (`119`) uses 330, 390, and 450
+minutes respectively. These are total offsets, not additions after a local-time
+conversion. No region timezone or DST adjustment is applied on top. Other
+networks produce explicit unresolved-timestamp issues until calibrated rules
+are supplied. `sinaica.request_pause_seconds` controls public-service throttling.
+To select SINAICA, set `ground_monitoring.provider: "SINAICA"` in the local
+region configuration. Local three-letter region files such as `MEX.yaml` are
+Git-ignored, not distributed defaults. Bounds spanning uncalibrated networks
+produce explicit issues for skipped stations rather than guessed offsets.
 
 The input-data configuration is authoritative for source schemas, timestamp
 conventions, storage partitions, access modes, quality-control defaults, and

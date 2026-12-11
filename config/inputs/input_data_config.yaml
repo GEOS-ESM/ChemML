@@ -29,6 +29,15 @@ datasets:
     storage: {partition: "monthly", format: "csv", catalog_filename: "catalog.json"}
     access: {mode: "remote", temporary_directory: ".tmp"}
     openaq_request_pause_seconds: 2.0
+    sinaica:
+      request_pause_seconds: 0.65
+      # Explicit total label-to-UTC-midpoint offsets, calibrated against OpenAQ.
+      # Only Valle de Mexico has been calibrated; other networks report an issue.
+      timestamp_rules:
+        "119":
+          crude_midpoint_minutes: 330
+          validated_gas_midpoint_minutes: 390
+          validated_particle_midpoint_minutes: 450
 
   GEOS-CF:
     source_key: "GEOS-CF"
