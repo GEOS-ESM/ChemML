@@ -100,6 +100,29 @@ def test_satellite_features_fit_on_training_and_support_missing_hour_slots() -> 
     assert np.isnan(testing["TEMPO_NO2"]["TEMPO_NO2_value_weekly_mean"].isel(time=1)).all()
 
 
+def test_forecasting_rolling_features_use_prior_testing_observations() -> None:
+    train_times = pd.date_range("2026-01-01", periods=7 * 24, freq="1h")
+    test_times = pd.date_range("2026-01-08", periods=8 * 24, freq="1h")
+    train = xr.Dataset(
+        {"TEMPO_NO2_value": ("time", np.ones(len(train_times)))},
+        coords={"time": train_times},
+    )
+    test = xr.Dataset(
+        {"TEMPO_NO2_value": ("time", 3 * np.ones(len(test_times)))},
+        coords={"time": test_times},
+    )
+
+    _, testing = engineer_satellite_features(
+        {"TEMPO_NO2": train}, {"TEMPO_NO2": test}, mode="forecasting"
+    )
+
+    target_index = 7 * 24 + 2  # 2026-01-15 02:00 UTC
+    target = testing["TEMPO_NO2"].isel(time=target_index)
+    assert float(target["TEMPO_NO2_value_weekly_mean"]) == 3.0
+    # Calendar means remain fitted on training data only.
+    assert float(target["TEMPO_NO2_value_dayofweek_hour_mean"]) == 1.0
+
+
 def _configuration() -> dict:
     return {
         "input_data": {

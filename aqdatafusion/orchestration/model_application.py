@@ -9,7 +9,11 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from aqdatafusion.data_conditioning import engineer_satellite_features, load_and_align_sources
+from aqdatafusion.data_conditioning import (
+    engineer_satellite_features,
+    load_and_align_sources,
+    select_geos_cf_analysis,
+)
 from aqdatafusion.data_conditioning.processor import DataProcessorManager
 from aqdatafusion.data_conditioning.task_loaders import (
     TaskLoaderBundle,
@@ -57,6 +61,8 @@ def run_model_application(
         target_frequency=str(options.get("frequency", "1h")),
         mode="retrospective",
     )
+    if "GEOS-CF" in aligned:
+        aligned["GEOS-CF"] = select_geos_cf_analysis(aligned["GEOS-CF"])
     if not aligned:
         raise ValueError("no enabled context sources were available")
     # Recreate the in-memory source feature schema needed by the trained model.
@@ -210,6 +216,8 @@ def _application_loaders(
         aux_at_targets=aux,
         time_freq=time_frequency(configuration),
     )
+    from aqdatafusion.data_conditioning.task_loaders import _remove_redundant_zero_delta_ids
+    _remove_redundant_zero_delta_ids(loader)
     return TaskLoaderBundle(
         training=loader,
         testing=loader,
@@ -316,9 +324,9 @@ def _fold_id(strategy: Optional[Mapping[str, Any]]) -> Any:
 
 
 def _output_directory(configuration: Mapping[str, Any], fold_id: Any) -> Path:
-    base = configuration.get("filepaths", {}).get("working", {}).get("forecasts_directory")
+    base = configuration.get("filepaths", {}).get("working", {}).get("predictions_directory")
     if not base:
-        raise KeyError("filepaths.working.forecasts_directory is required")
+        raise KeyError("filepaths.working.predictions_directory is required")
     name = "convnp" if fold_id is None else f"convnp_fold_{fold_id}"
     return Path(str(base)).expanduser() / name
 

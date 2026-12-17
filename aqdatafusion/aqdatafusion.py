@@ -51,7 +51,9 @@ def run_aqdatafusion(
         ``"forecast"`` preserves the configuration-only runner; use
         ``"database_update"`` for an explicit interval or
         ``"incremental_database_update"`` for the configured rolling window;
-        use ``"model_training"`` for retrospective ConvNP training, or
+        use ``"model_training"`` for retrospective ConvNP training,
+        ``"forecast_training"`` for lead-specific forecast model training, or
+        ``"model_forecasting"`` to apply saved lead-specific models, or
         ``"model_evaluation"`` to apply a saved fold model, or
         ``"model_application"`` to produce gridded NetCDF predictions, or
         ``"model_validation"`` to aggregate retrospective fold results.
@@ -76,6 +78,8 @@ def run_aqdatafusion(
         "database_update",
         "incremental_database_update",
         "model_training",
+        "forecast_training",
+        "model_forecasting",
         "model_evaluation",
         "model_application",
         "model_validation",
@@ -87,8 +91,10 @@ def run_aqdatafusion(
             "warnings": [],
             "errors": [
                 "mode must be 'forecast', 'database_update', "
-                "'incremental_database_update', 'model_training', or "
-                "'model_evaluation', 'model_application', or 'model_validation'"
+                "'incremental_database_update', 'model_training', "
+                "'forecast_training', or "
+                "'model_forecasting', 'model_evaluation', 'model_application', "
+                "or 'model_validation'"
             ],
         }
     if mode == "database_update" and (start_time is None or end_time is None):
@@ -99,7 +105,7 @@ def run_aqdatafusion(
             "warnings": [],
             "errors": ["start_time and end_time are required"],
         }
-    if mode in {"model_training", "model_evaluation", "model_application"} and (start_time is None or end_time is None):
+    if mode in {"model_training", "forecast_training", "model_forecasting", "model_evaluation", "model_application"} and (start_time is None or end_time is None):
         return {
             "status": f"{mode}_failed",
             "message": f"{mode} requires start_time and end_time.",
@@ -244,6 +250,34 @@ def run_aqdatafusion(
             **({"credentials": credential_check} if credential_check is not None else {}),
         }
 
+    if mode == "forecast_training":
+        from aqdatafusion.orchestration import run_forecast_training
+
+        try:
+            forecast_result = run_forecast_training(
+                configuration,
+                start_time,
+                end_time,
+                source_keys=source_keys,
+                force_fit=force_fit,
+                training_options=training_options,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError) as error:
+            return {
+                "status": "forecast_training_failed",
+                "message": "The lead-specific forecasting training workflow failed.",
+                "configuration": configuration,
+                "warnings": configuration.get("warnings", []),
+                "errors": [str(error)],
+                **({"credentials": credential_check} if credential_check is not None else {}),
+            }
+        return {
+            **forecast_result,
+            "configuration": configuration,
+            "warnings": configuration.get("warnings", []),
+            **({"credentials": credential_check} if credential_check is not None else {}),
+        }
+
     if mode == "model_evaluation":
         from aqdatafusion.orchestration import run_model_evaluation
 
@@ -268,6 +302,33 @@ def run_aqdatafusion(
             }
         return {
             **evaluation_result,
+            "configuration": configuration,
+            "warnings": configuration.get("warnings", []),
+            **({"credentials": credential_check} if credential_check is not None else {}),
+        }
+
+    if mode == "model_forecasting":
+        from aqdatafusion.orchestration import run_model_forecasting
+
+        try:
+            forecast_result = run_model_forecasting(
+                configuration,
+                start_time,
+                end_time,
+                source_keys=source_keys,
+                forecasting_options=application_options,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError) as error:
+            return {
+                "status": "model_forecasting_failed",
+                "message": "The operational forecasting workflow failed.",
+                "configuration": configuration,
+                "warnings": configuration.get("warnings", []),
+                "errors": [str(error)],
+                **({"credentials": credential_check} if credential_check is not None else {}),
+            }
+        return {
+            **forecast_result,
             "configuration": configuration,
             "warnings": configuration.get("warnings", []),
             **({"credentials": credential_check} if credential_check is not None else {}),

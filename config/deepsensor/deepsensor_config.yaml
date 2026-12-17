@@ -36,6 +36,22 @@ task_loader:
   ground_monitor_context_sampling: "split"
   ground_monitor_target_sampling: "split"
 
+# Forecast loaders are created separately for each configured lead time.
+# Values are offsets in units of task_loader.time_freq. The loader builder
+# creates separate context sets because DeepSensor assigns one delta-t to each
+# context set.
+forecast_task_loader:
+  source_delta_t:
+    land_cover: {historical: 0}
+    GEOS-CF: {historical: "n_recent_hod", latest: "n_latest", lead: "n_lead"}
+    TROPOMI: {historical: "n_recent_hod"}
+    VIIRS: {historical: "n_recent_hod"}
+    PACE: {historical: "n_recent_hod"}
+    TEMPO_NO2: {historical: "n_recent_hod", latest: "n_latest", lead: "n_lead"}
+    TEMPO_O3: {historical: "n_recent_hod", latest: "n_latest", lead: "n_lead"}
+    GOES-ABI: {historical: "n_recent_hod", latest: "n_latest", lead: "n_lead"}
+    ground_monitors: {historical: "n_recent_hod", latest: "n_latest"}
+
 training:
   learning_rate: 0.00005
   maximum_epochs: 200

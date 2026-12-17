@@ -11,7 +11,12 @@ import numpy as np
 import xarray as xr
 
 from .alignment import align_to_reference_times, build_reference_times, validate_evenly_spaced
-from .features import add_geos_cf_features, engineer_satellite_features, resampled_mean
+from .features import (
+    add_geos_cf_features,
+    engineer_satellite_features,
+    resampled_mean,
+    select_geos_cf_analysis,
+)
 from .pipeline import load_conditioned_sources
 
 
@@ -72,6 +77,11 @@ def prepare_training_testing_data(
         target_frequency=target_frequency,
         mode=mode,
     )
+    # ``None`` is the standard retrospective conditioning mode used by the
+    # model-training entry point; only explicit forecasting retains all lead
+    # channels for later lead-specific selection.
+    if mode != "forecasting" and "GEOS-CF" in aligned:
+        aligned["GEOS-CF"] = select_geos_cf_analysis(aligned["GEOS-CF"])
     reference = _common_reference_times(aligned, manager.configuration)
     temporal_train, temporal_test, temporal_metadata = _temporal_masks(
         reference,

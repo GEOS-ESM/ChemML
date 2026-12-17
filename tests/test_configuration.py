@@ -139,6 +139,28 @@ def test_aqdatafusion_runner_supports_model_training_mode(monkeypatch) -> None:
     assert calls["kwargs"]["force_fit"] is True
 
 
+def test_aqdatafusion_runner_supports_forecast_training_mode(monkeypatch) -> None:
+    calls = {}
+
+    def fake_forecast_training(configuration, start_time, end_time, **kwargs):
+        calls.update(start_time=start_time, end_time=end_time, kwargs=kwargs)
+        return {"status": "forecast_models_trained"}
+
+    monkeypatch.setattr(
+        "aqdatafusion.orchestration.run_forecast_training", fake_forecast_training
+    )
+    result = run_aqdatafusion(
+        DEFAULT_CONFIGURATION,
+        mode="forecast_training",
+        start_time="2026-09-30T00:00:00Z",
+        end_time="2026-10-01T00:00:00Z",
+        training_options={"epochs": 2},
+    )
+
+    assert result["status"] == "forecast_models_trained"
+    assert calls["kwargs"]["training_options"] == {"epochs": 2}
+
+
 def test_resolve_experiment_name() -> None:
     configuration = load_configuration(DEFAULT_CONFIGURATION)
 

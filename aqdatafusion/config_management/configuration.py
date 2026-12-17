@@ -410,7 +410,7 @@ def _validate_filepaths(loaded: _LoadedConfiguration, report: ConfigurationRepor
         ("working", "experiment_directory"),
         ("working", "logs_directory"),
         ("working", "models_directory"),
-        ("working", "forecasts_directory"),
+        ("working", "predictions_directory"),
         ("working", "validation_directory"),
     ):
         _add_required(report, component, loaded, path, "path template")
@@ -535,6 +535,14 @@ def _validate_aqdatafusion(loaded: _LoadedConfiguration, report: ConfigurationRe
         for source_name, source_settings in inputs.items():
             if not isinstance(source_settings, Mapping) or not isinstance(source_settings.get("enabled"), bool):
                 _add_type_error(report, component, loaded, ("inputs", str(source_name), "enabled"), "must be boolean")
+    forecast = config.get("forecast")
+    if isinstance(forecast, Mapping) and "n_latest" in forecast:
+        value = forecast["n_latest"]
+        if isinstance(value, bool) or not isinstance(value, int) or value > 0:
+            _add_type_error(
+                report, component, loaded, ("forecast", "n_latest"),
+                "must be an integer less than or equal to zero",
+            )
     logging_settings = config.get("logging")
     if logging_settings is not None:
         if not isinstance(logging_settings, Mapping):
@@ -558,6 +566,11 @@ def _validate_deepsensor(loaded: _LoadedConfiguration, report: ConfigurationRepo
         (("training", "maximum_epochs"), "positive integer"),
     ):
         _add_required(report, component, loaded, path, expected)
+    forecast_loader = loaded.data[component].get("forecast_task_loader")
+    if forecast_loader is not None and not isinstance(forecast_loader, Mapping):
+        _add_type_error(
+            report, component, loaded, ("forecast_task_loader",), "must be a mapping"
+        )
     if "retrain_model" in loaded.data[component].get("training", {}):
         report.issues.append(ConfigurationIssue("error", loaded.files[component], "training.retrain_model", "setting has been removed and should not be specified"))
 

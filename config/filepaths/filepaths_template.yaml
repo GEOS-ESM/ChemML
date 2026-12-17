@@ -9,7 +9,7 @@ working:
   experiment_directory: "{output}/{region_code}/{experiment_name}"
   logs_directory: "{experiment_directory}/logs"
   models_directory: "{experiment_directory}/models"
-  forecasts_directory: "{experiment_directory}/forecasts"
+  predictions_directory: "{experiment_directory}/predictions"
   validation_directory: "{experiment_directory}/validation"
 
 data_sources:

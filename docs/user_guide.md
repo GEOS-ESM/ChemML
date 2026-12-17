@@ -128,6 +128,40 @@ conditioning result, TaskLoader bundle, and training result. The processor and
 ConvNP model are saved under the configured experiment model directory with
 fold-specific names when a split is used.
 
+### Train and apply lead-specific forecast models
+
+`forecast_training` creates one causal TaskLoader and one ConvNP model for
+each value in `forecast.lead_times_hours`. `forecast.n_latest` is the common
+conservative observation cutoff relative to initialization time. Historical
+same-hour inputs use the derived `n_recent_hod` offset, while GEOS-CF uses the
+appropriate one-indexed forecast lead channel at the target lead.
+
+```python
+run_aqdatafusion(
+    "config/testing_config.yaml",
+    mode="forecast_training",
+    start_time="2026-09-30T00:00:00Z",
+    end_time="2026-10-01T00:00:00Z",
+    source_keys=["ground_monitors", "GEOS-CF"],
+    training_options={"epochs": 5},
+)
+```
+
+Models are saved with lead-specific directories such as `convnp_lead_24h`.
+`model_forecasting` loads those models, uses only context available at
+initialization, and writes gridded NetCDF forecasts with a
+`forecast_lead_hours` coordinate.
+
+```python
+run_aqdatafusion(
+    "config/testing_config.yaml",
+    mode="model_forecasting",
+    start_time="2026-10-01T00:00:00Z",
+    end_time="2026-10-01T06:00:00Z",
+    application_options={"filename": "predictions.nc"},
+)
+```
+
 ### Apply a trained model and save retrospective predictions
 
 `model_evaluation` reloads the fold-specific processor and model, constructs
@@ -177,7 +211,7 @@ result = run_aqdatafusion(
 )
 ```
 
-The NetCDF file is saved under the experiment's fold-specific `forecasts`
+The NetCDF file is saved under the experiment's fold-specific `predictions`
 directory. It contains one time-varying gridded field for each pollutant's
 `*_mean`, `*_std`, and optional `*_sample_N` output.
 

@@ -164,6 +164,25 @@ def add_geos_cf_features(data: xr.Dataset) -> xr.Dataset:
     return result
 
 
+def select_geos_cf_analysis(data: xr.Dataset) -> xr.Dataset:
+    """Select only GEOS-CF analysis (model lead day 0) channels.
+
+    Retrospective models must not receive future GEOS-CF forecast channels.
+    This is applied before processor fitting so those channels are absent from
+    both the fitted normalization statistics and the resulting TaskLoader.
+    """
+
+    if not isinstance(data, xr.Dataset):
+        raise TypeError("GEOS-CF lead selection requires an xarray Dataset")
+    if "forecast_lead_day" in data.dims:
+        return data.sel(forecast_lead_day=0, drop=True)
+    suffix = "_forecast_lead_day_0"
+    selected = [name for name in data.data_vars if name.endswith(suffix)]
+    if not selected:
+        return data
+    return data[selected].rename({name: name[: -len(suffix)] for name in selected})
+
+
 @dataclass(frozen=True)
 class PeriodicFeatureFit:
     """Training-only source data and calendar means for feature transforms."""
@@ -214,8 +233,17 @@ def apply_periodic_features(
     fit: PeriodicFeatureFit,
     *,
     mode: str = "retrospective",
+    rolling_source: xr.Dataset | None = None,
 ) -> xr.Dataset:
-    """Apply fitted calendar means and training-only weekly rolling means."""
+    """Apply calendar means and causal weekly rolling means.
+
+    Calendar means always come from ``fit`` and are therefore fitted on the
+    training dataset only.  In forecasting mode, ``rolling_source`` may
+    include observations from the testing or inference period; the rolling
+    window is still restricted to timestamps before each requested timestamp
+    by :func:`_weekly_mean_feature`.  When it is omitted, the fitted training
+    source is used for backwards compatibility.
+    """
 
     if mode not in {"retrospective", "forecasting"}:
         raise ValueError("mode must be 'retrospective' or 'forecasting'")
@@ -232,6 +260,7 @@ def apply_periodic_features(
 
     result = data.copy()
     means = fit.calendar_means
+    rolling_data = rolling_source if rolling_source is not None else fit.source_data
     for variable in _science_variables(fit.source_data):
         if variable not in means:
             continue
@@ -242,7 +271,7 @@ def apply_periodic_features(
         result[f"{variable}_{fit.suffix}"] = calendar
 
         weekly = _weekly_mean_feature(
-            fit.source_data,
+            rolling_data,
             variable,
             target_times,
             mode=mode,
@@ -274,11 +303,42 @@ def engineer_satellite_features(
             continue
         time_name = time_names.get(source_key, "time")
         fit = fit_periodic_features(train_data, source_key, mode=mode, time_name=time_name)
-        train_result[source_key] = apply_periodic_features(train_data, fit, mode=mode)
+        train_result[source_key] = apply_periodic_features(
+            train_data, fit, mode=mode, rolling_source=train_data
+        )
         test_data = testing.get(source_key)
         if isinstance(test_data, xr.Dataset):
-            test_result[source_key] = apply_periodic_features(test_data, fit, mode=mode)
+            # Calendar statistics remain training-only, but causal rolling
+            # features may use observations in the testing/inference period
+            # that precede the requested timestamp.
+            rolling_source = (
+                _combine_time_sources(train_data, test_data, time_name=time_name)
+                if mode == "forecasting"
+                else train_data
+            )
+            test_result[source_key] = apply_periodic_features(
+                test_data, fit, mode=mode, rolling_source=rolling_source
+            )
     return train_result, test_result
+
+
+def _combine_time_sources(
+    first: xr.Dataset,
+    second: xr.Dataset,
+    *,
+    time_name: str,
+) -> xr.Dataset:
+    """Combine source history while retaining one value per timestamp.
+
+    The second dataset takes precedence at duplicate timestamps.  This makes
+    the helper suitable for an archive plus a freshly conditioned inference
+    partition without changing the training-fitted calendar statistics.
+    """
+
+    combined = xr.concat((first, second), dim=time_name)
+    timestamps = pd.DatetimeIndex(pd.to_datetime(combined[time_name].values, utc=True))
+    keep = ~timestamps.duplicated(keep="last")
+    return combined.isel({time_name: np.flatnonzero(keep)}).sortby(time_name)
 
 
 def _science_variables(data: xr.Dataset) -> list[str]:

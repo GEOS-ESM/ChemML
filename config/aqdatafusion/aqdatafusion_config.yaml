@@ -46,6 +46,9 @@ inputs:
 
 forecast:
   lead_times_hours: [1, 3, 6, 12, 24, 48, 72]
+  # Conservative latest-observation cutoff relative to forecast initialization
+  # (delta-t 0). This applies to all observational sources.
+  n_latest: -3
   output_variables: ["pm25", "o3", "no2"]
   confidence_levels: [0.5, 0.9]
 

@@ -249,7 +249,7 @@ This file should be kept up to date as the Phase 5 validation system, baseline i
 | `credentials/credentials.yaml` | Local credentials and account identifiers |
 | `filepaths/filepaths.yaml` | Machine-specific roots and source directories |
 | `inputs/input_data_config.yaml` | Dataset files, variables, timestamps, coordinates, and regridding |
-| `aqdatafusion/aqdatafusion_config.yaml` | Input selection, forecast outputs, lags, and features |
+| `aqdatafusion/aqdatafusion_config.yaml` | Input selection, forecast settings, lags, and features |
 | `deepsensor/deepsensor_config.yaml` | DeepSensor model, processing, task-loader, and training settings |
 | `validation/validation_config.yaml` | Cross-validation, baselines, metrics, stratifications, and plots |
 

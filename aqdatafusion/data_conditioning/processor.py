@@ -14,7 +14,7 @@ import xarray as xr
 
 _LOGGER = logging.getLogger(__name__)
 _CANONICAL_DIMENSIONS = ("time", "lat", "lon")
-_ALLOWED_DIMENSION_SETS = {("time", "lat", "lon"), ("lat", "lon")}
+_ALLOWED_DIMENSION_SETS = {frozenset(("time", "lat", "lon")), frozenset(("lat", "lon"))}
 
 
 class DataProcessorManager:
@@ -249,7 +249,7 @@ def _prepare_dataset(dataset: xr.Dataset) -> xr.Dataset:
     unsupported = [
         name
         for name, variable in expanded.data_vars.items()
-        if tuple(variable.dims) not in _ALLOWED_DIMENSION_SETS
+        if frozenset(variable.dims) not in _ALLOWED_DIMENSION_SETS
     ]
     if unsupported:
         _LOGGER.warning(
@@ -257,6 +257,15 @@ def _prepare_dataset(dataset: xr.Dataset) -> xr.Dataset:
             unsupported,
         )
         expanded = expanded.drop_vars(unsupported)
+    # Source preprocessors may emit longitude before latitude.  DeepSensor's
+    # gridded-data contract is order-sensitive, so normalize all supported
+    # variables to the canonical dimension order before processing.
+    for name, variable in expanded.data_vars.items():
+        ordered_dims = tuple(
+            dimension for dimension in _CANONICAL_DIMENSIONS if dimension in variable.dims
+        )
+        if variable.dims != ordered_dims:
+            expanded[name] = variable.transpose(*ordered_dims)
     return expanded
 
 

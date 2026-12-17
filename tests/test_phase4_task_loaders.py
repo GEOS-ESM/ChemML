@@ -2,7 +2,11 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from aqdatafusion.data_conditioning import TaskLoaderBundle, build_task_loaders
+from aqdatafusion.data_conditioning import (
+    TaskLoaderBundle,
+    build_forecast_task_loaders,
+    build_task_loaders,
+)
 from aqdatafusion.data_conditioning.workflow import TrainingTestingData
 
 
@@ -137,3 +141,34 @@ def test_build_task_loaders_uses_configured_time_frequency_and_keeps_missing_tar
     assert all(instance.kwargs["time_freq"] == "h" for instance in _FakeTaskLoader.instances)
     testing_target = _FakeTaskLoader.instances[1].kwargs["target"]
     assert testing_target.isna().any().any()
+
+
+def test_build_forecast_task_loaders_uses_causal_offsets_and_geos_lead() -> None:
+    _FakeTaskLoader.instances = []
+    conditioned = _conditioned()
+    geos = conditioned.training["GEOS-CF"]
+    values = np.ones((2, 1, 1))
+    conditioned.training["GEOS-CF"] = xr.Dataset(
+        {
+            "GEOS-CF_value_forecast_lead_day_0": (("time", "lat", "lon"), values),
+            "GEOS-CF_value_forecast_lead_day_1": (("time", "lat", "lon"), values + 1),
+            "GEOS-CF_value_forecast_lead_day_2": (("time", "lat", "lon"), values + 2),
+        },
+        coords=geos.coords,
+    )
+    conditioned.testing["GEOS-CF"] = conditioned.training["GEOS-CF"]
+    configuration = _configuration()
+    configuration["aqdatafusion"]["forecast"].update({"lead_times_hours": [30], "n_latest": -3})
+
+    result = build_forecast_task_loaders(
+        conditioned, configuration, task_loader_factory=_FakeTaskLoader
+    )
+
+    assert result.n_latest == -3
+    kwargs = _FakeTaskLoader.instances[0].kwargs
+    assert kwargs["target_delta_t"] == 30
+    assert kwargs["context_delta_t"] == [-18, -3, -18, -3, 30]
+    assert list(kwargs["context"][2].data_vars) == ["GEOS-CF_value"]
+    assert list(kwargs["context"][3].data_vars) == ["GEOS-CF_value"]
+    assert list(kwargs["context"][4].data_vars) == ["GEOS-CF_value"]
+    assert kwargs["context"][4]["GEOS-CF_value"].values[0, 0, 0] == 3

@@ -45,6 +45,10 @@ Implemented modes:
   from the workflow implementation.
 - `model_training`: condition a specified retrospective interval, apply an
   optional spatial/temporal cross-validation split, and train one ConvNP fold.
+- `forecast_training`: create causal lead-specific TaskLoaders and train one
+  ConvNP model per configured forecast lead.
+- `model_forecasting`: apply saved lead-specific models at forecast
+  initialization times and write gridded NetCDF forecasts.
 
 Planned modes:
 
@@ -297,14 +301,12 @@ feature engineering, alignment modes, training/fold-specific processors,
 regression tests, and documentation are implemented. Full-workflow batch
 optimization remains deferred to the later model workflow phases.
 
-### Phase 4: Retrospective Data-Fusion Model — In Progress
+### Phase 4: Retrospective Data-Fusion Model and Forecasting — Implemented
 
-**Objective**: Implement a DeepSensor-based retrospective data-fusion model
-workflow first, then extend the model and workflow to operational forecasting.
-The retrospective workflow will train, evaluate, and apply models over
-historical intervals using causally appropriate data splits. Forecast lead
-selection, forecast-specific input handling, and real-time application are
-deferred until the retrospective implementation is validated.
+**Objective**: Implement DeepSensor-based retrospective data-fusion and
+forecasting workflows. Retrospective mode trains, evaluates, and applies
+models over historical intervals, while forecasting mode constructs causal
+lead-specific tasks and applies one model per forecast lead.
 
 **Tasks**:
 
@@ -326,7 +328,7 @@ deferred until the retrospective implementation is validated.
 - [x] Implement cross-fold retrospective validation metrics, baseline
   comparisons, local-time RMSE plots, monitor-level Taylor diagrams, and
   confidence-interval coverage reporting.
-- [ ] Implement GEOS-CF lead-time selection. The DataProcessor wrapper expands
+- [x] Implement GEOS-CF lead-time selection. The DataProcessor wrapper expands
   `forecast_lead_day` into separate context variables
   (`GEOS-CF_<var>_forecast_lead_day_<n>`), so all lead days currently reach the
   TaskLoader. Retrospective mode must use only lead 0 (analysis); forecasting
@@ -334,8 +336,22 @@ deferred until the retrospective implementation is validated.
   `build_task_loaders` and the application loader before TaskLoader
   construction, driven by workflow mode and configuration, and verify that
   retrospective training and application no longer receive leads 1–5.
-- [ ] Extend the validated retrospective workflow to operational forecasting,
+- [x] Extend the validated retrospective workflow to operational forecasting,
   including forecast-specific input handling.
+- [x] Add configurable forecasting settings, including `n_latest`, source-
+  specific delta-t rules, lead-specific model directories, GEOS-CF lead-day
+  selection, and prediction output organization.
+- [x] Add reproducible ATL forecasting and retrospective smoke-test scripts.
+  The tests trained 10-epoch ConvNP models and produced task summaries,
+  training/validation loss plots, and gridded NetCDF predictions over a
+  five-day December 2026 interval using the available ATL sources.
+- [x] Verify that retrospective mode uses only GEOS-CF model lead day 0 and
+  that forecast mode retains the appropriate model lead for each forecast
+  lead time.
+- [x] Remove redundant `_t0` suffixes from retrospective DeepSensor variable
+  metadata while retaining zero-valued task offsets.
+- [x] Normalize supported gridded inputs whose spatial dimensions arrive as
+  `(time, lon, lat)` to the canonical `(time, lat, lon)` order.
 - [x] Update `config/deepsensor/deepsensor_config.yaml` with the implemented
   ConvNP, processor, TaskLoader, and training settings.
 - [x] Keep `config/aqdatafusion/aqdatafusion_config.yaml` current with the
@@ -343,11 +359,16 @@ deferred until the retrospective implementation is validated.
 - [ ] Optimize retrospective GPU training on NCCS.
 - [ ] Create retrospective model-training scripts.
 - [ ] Develop a model-versioning system.
+- [ ] Conduct more extensive retrospective and forecasting tests across
+  regions, lead times, source-availability patterns, and cross-validation
+  configurations.
+- [ ] Review and update the user/developer documentation and example
+  notebooks for both retrospective and forecasting workflows.
 
-Forecasting baseline behavior remains deferred: GEOS-CF evaluation will select
-the appropriate lead-day index, nearest-monitor evaluation will use the most
-recent measurement at or before the forecast zero hour, and a monitor
-same-time-of-day training baseline may be added.
+Forecast-specific validation baselines remain deferred: GEOS-CF evaluation
+will select the appropriate lead-day index, nearest-monitor evaluation will
+use the most recent measurement at or before the forecast zero hour, and a
+monitor same-time-of-day training baseline may be added.
 
 **Deliverables**:
 
@@ -355,14 +376,15 @@ same-time-of-day training baseline may be added.
 - DeepSensor wrapper module for retrospective data fusion.
 - Retrospective training pipeline with spatial and temporal cross-validation.
 - Historical inference and model-application workflow.
+- Lead-specific forecasting training and application workflow.
+- Causal forecast TaskLoader construction with configurable source offsets.
 - Cross-fold retrospective validation with pollutant-specific metrics,
   baseline comparisons, local-time RMSE plots, upper-right Taylor diagrams,
   and confidence-interval coverage plots.
 - Retrospective training scripts for NCCS.
 - Model checkpointing and versioning.
-- Follow-up operational forecasting extension, including 72-hour forecasts.
 - Unit tests.
-- Documentation.
+- Forecasting and retrospective documentation and example notebooks.
 
 **Dependencies**:
 
@@ -507,7 +529,8 @@ incremental database updates are operating as planned.
 
 ### In Progress
 
-- 🚧 Forecasting and validation workflow implementation.
+- 🚧 Expanded retrospective and forecasting validation, NCCS optimization,
+  and workflow documentation/notebook updates.
 
 ### Upcoming
 

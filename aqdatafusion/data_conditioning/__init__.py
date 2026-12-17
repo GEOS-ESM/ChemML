@@ -10,11 +10,19 @@ from .features import (
     grouped_time_mean,
     resampled_mean,
     rolling_mean,
+    select_geos_cf_analysis,
 )
 from .pipeline import load_conditioned_sources
 from .prefixes import apply_variable_prefix
 from .processor import DataProcessorManager
-from .task_loaders import TaskLoaderBundle, build_task_loaders
+from .task_loaders import (
+    ForecastTaskLoaderBundle,
+    TaskLoaderBundle,
+    build_forecast_task_loaders,
+    build_task_loaders,
+    forecast_model_lead_day,
+    recent_hour_of_day_offset,
+)
 from .workflow import (
     align_sources_to_reference_times,
     load_and_align_sources,
@@ -41,7 +49,11 @@ __all__ = [
     "run_conditioning",
     "DataProcessorManager",
     "TaskLoaderBundle",
+    "ForecastTaskLoaderBundle",
+    "build_forecast_task_loaders",
     "build_task_loaders",
+    "forecast_model_lead_day",
+    "recent_hour_of_day_offset",
     "validate_evenly_spaced",
     "TrainingTestingData",
     "verify_timestamp_alignment",
