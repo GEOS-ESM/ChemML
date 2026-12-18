@@ -112,8 +112,8 @@ not forgotten; the files do not yet exist:
 
 - [NCCS deployment reference](docs/nccs_deployment.md) — planned; file to be created.
 - [API reference](docs/api_reference.md) — planned; file to be created.
-- [Model-training example](docs/examples/02_model_training.ipynb) — retrospective training, evaluation, and gridded application walkthrough, plus a lead-specific forecast section.
-- [Retrospective forecast example](docs/examples/03_retrospective_forecast.ipynb) — planned; file to be created. A forecast walkthrough is currently in `02_model_training.ipynb`.
+- [Model-training example](docs/examples/02_model_training.ipynb) — examples of training retrospective and forecast models, with a quick visualization of their outputs.
+- [Retrospective forecast example](docs/examples/03_retrospective_forecast.ipynb) — planned; file to be created. It will show how trained models are applied over longer periods and how to visualize those outputs.
 - [Real-time forecast example](docs/examples/04_realtime_forecast.ipynb) — planned; file to be created.
 - [Validation example](docs/examples/05_validation_analysis.ipynb) — planned; file to be created.
 
