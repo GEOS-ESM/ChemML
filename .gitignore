@@ -78,3 +78,6 @@ TO_DO.md
 *.o[0-9]*
 *.e[0-9]*
 slurm-*.out
+
+# Development-specific smoke tests are kept local and not published.
+*_smoke_test.py
