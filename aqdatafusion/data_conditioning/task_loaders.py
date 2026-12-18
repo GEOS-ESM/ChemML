@@ -538,6 +538,12 @@ def _contains_variable(data: Any, name: str) -> bool:
     return False
 
 
+def _naive_ns_times(times: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """Return naive UTC times at nanosecond precision, matching xarray."""
+
+    return pd.DatetimeIndex(times.tz_localize(None).astype("datetime64[ns]"))
+
+
 def _normalize_task_times(data: Any) -> Any:
     """Use DeepSensor's naive-UTC timestamp convention for all task inputs."""
 
@@ -545,15 +551,13 @@ def _normalize_task_times(data: Any) -> Any:
         if "time" not in data.coords:
             return data
         times = pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))
-        return data.assign_coords(time=times.tz_localize(None))
+        return data.assign_coords(time=_naive_ns_times(times))
     if isinstance(data, pd.DataFrame):
         if not isinstance(data.index, pd.MultiIndex) or "time" not in data.index.names:
             return data
         index_names = list(data.index.names)
         frame = data.reset_index()
-        frame["time"] = pd.DatetimeIndex(
-            pd.to_datetime(frame["time"], utc=True)
-        ).tz_localize(None)
+        frame["time"] = _naive_ns_times(pd.DatetimeIndex(pd.to_datetime(frame["time"], utc=True)))
         return frame.set_index(index_names).sort_index()
     return data
 

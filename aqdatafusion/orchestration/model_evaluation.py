@@ -13,14 +13,24 @@ from aqdatafusion.data_conditioning import (
     load_and_align_sources,
     run_conditioning,
 )
+from aqdatafusion.data_conditioning.task_loaders import (
+    _remove_redundant_zero_delta_ids,
+    _task_loader_factory,
+    time_frequency,
+)
 from aqdatafusion.data_management import DatabaseManager
 from aqdatafusion.forecasting import ConvNPWrapper
+from aqdatafusion.forecasting.convnp import _task_date
 from aqdatafusion.validation.baselines import (
     geos_cf_baseline,
     nearest_monitor_baseline,
 )
 
 from .model_training import _cv_options, _model_directory, _partition_times
+
+# Placeholder for missing target values; DeepSensor does not read target values
+# at prediction time, and the mask restores the original missing entries.
+_FILL_VALUE = 0.0
 
 
 def run_model_evaluation(
@@ -69,9 +79,25 @@ def run_model_evaluation(
         raise ValueError("evaluation_options.n_samples must not be negative")
     seed = int(options.get("seed", 0))
     include_baselines = bool(options.get("include_baselines", True))
-    tasks = runner.testing_tasks(test_dates)
     target_ids = list(loaders.testing.target_var_IDs[0])
     variables = [_unprefixed_monitor_variable(value) for value in target_ids]
+    # DeepSensor drops every row with any missing target value, which removes
+    # all rows when no site reports every pollutant at once. The NaN mask is
+    # recorded, the target is filled, and the mask is re-applied to the records.
+    # The filled target is also bound to the model so that predictions are
+    # sliced at the testing times rather than the training loader's times.
+    filled_loader, observed_mask = _masked_testing_loader(
+        loaders.testing, configuration, target_ids, conditioned.processor
+    )
+    runner.model.task_loader = filled_loader
+    tasks = [
+        filled_loader(
+            _task_date(date),
+            context_sampling=loaders.testing_context_sampling,
+            target_sampling="all",
+        )
+        for date in test_dates
+    ]
     baseline_ground = _baseline_monitor_data(
         conditioned,
         manager,
@@ -82,8 +108,6 @@ def run_model_evaluation(
     )
     records: list[pd.DataFrame] = []
     for task_index, (task, date) in enumerate(zip(tasks, test_dates)):
-        if not task["Y_t"] or task["Y_t"][0].shape[-1] == 0:
-            continue
         coordinates = conditioned.processor.map_coord_array(task["X_t"][0], unnorm=True)
         predictions = runner.predict(
             task,
@@ -93,6 +117,9 @@ def run_model_evaluation(
         )
         times = [date] * len(coordinates[0])
         for variable_index, (target_id, variable) in enumerate(zip(target_ids, variables)):
+            observed = _observed_rows(observed_mask, date, coordinates, target_id)
+            if not observed.any():
+                continue
             truth = _truth_values(
                 conditioned.raw_testing.get("ground_monitors"),
                 times,
@@ -131,7 +158,7 @@ def run_model_evaluation(
                 frame[f"model_sample_{sample_index}"] = _values(
                     prediction, prediction[f"sample_{sample_index}"]
                 )
-            records.append(frame)
+            records.append(frame.loc[observed].reset_index(drop=True))
 
     predictions_frame = (
         pd.concat(records, ignore_index=True)
@@ -243,3 +270,73 @@ def _output_directory(configuration: Mapping[str, Any], fold_id: Any) -> Path:
 
 
 __all__ = ["run_model_evaluation"]
+
+
+def _masked_testing_loader(
+    testing: Any,
+    configuration: Mapping[str, Any],
+    target_ids: Sequence[str],
+    processor: Any,
+) -> tuple[Any, pd.DataFrame]:
+    """Return a testing loader whose target has no missing values.
+
+    Missing pollutant values are replaced with ``_FILL_VALUE`` so DeepSensor
+    keeps every row. The returned mask records which original values were
+    observed, so the filled predictions can be restricted afterwards. The
+    filled values never reach the predictions because DeepSensor does not use
+    target values at prediction time.
+    """
+
+    target = testing.target[0]
+    observed_mask = target[list(target_ids)].notna()
+    # Match sites in the same unnormalised lat/lon space as the predictions.
+    lat_lon = processor.map_coord_array(
+        np.array(
+            [
+                observed_mask.index.get_level_values("x1"),
+                observed_mask.index.get_level_values("x2"),
+            ]
+        ),
+        unnorm=True,
+    )
+    observed_mask.index = pd.MultiIndex.from_arrays(
+        [observed_mask.index.get_level_values("time"), lat_lon[0], lat_lon[1]],
+        names=["time", "lat", "lon"],
+    )
+    filled_target = target.fillna(_FILL_VALUE)
+    factory = _task_loader_factory()
+    loader = factory(
+        context=testing.context,
+        target=filled_target,
+        aux_at_targets=testing.aux_at_targets,
+        time_freq=time_frequency(configuration),
+    )
+    _remove_redundant_zero_delta_ids(loader)
+    return loader, observed_mask
+
+
+def _observed_rows(
+    observed_mask: pd.DataFrame,
+    date: Any,
+    coordinates: Sequence[Any],
+    target_id: str,
+) -> np.ndarray:
+    """Flag the prediction locations whose original target value was observed."""
+
+    timestamp = pd.Timestamp(date)
+    count = len(coordinates[0])
+    if observed_mask.empty or target_id not in observed_mask.columns:
+        return np.zeros(count, dtype=bool)
+    mask = observed_mask[target_id]
+    times = pd.DatetimeIndex(pd.to_datetime(mask.index.get_level_values("time"), utc=True))
+    at_time = mask[times == pd.Timestamp(timestamp).tz_localize(None).tz_localize("UTC")]
+    flags = np.zeros(count, dtype=bool)
+    if at_time.empty:
+        return flags
+    site_lat = at_time.index.get_level_values("lat").to_numpy(dtype=float)
+    site_lon = at_time.index.get_level_values("lon").to_numpy(dtype=float)
+    values = at_time.to_numpy(dtype=bool)
+    for index, (lat, lon) in enumerate(zip(coordinates[0], coordinates[1])):
+        nearest = int(np.argmin((site_lat - float(lat)) ** 2 + (site_lon - float(lon)) ** 2))
+        flags[index] = bool(values[nearest])
+    return flags
