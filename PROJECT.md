@@ -356,6 +356,16 @@ lead-specific tasks and applies one model per forecast lead.
   ConvNP, processor, TaskLoader, and training settings.
 - [x] Keep `config/aqdatafusion/aqdatafusion_config.yaml` current with the
   implemented retrospective workflow and feature settings.
+- [x] Evaluate retrospective testing targets with partial pollutant coverage.
+  DeepSensor drops every row with any missing target value, which removed all
+  evaluation rows when no site reported every pollutant at once. Missing
+  values are now filled, the testing loader is bound to the model, and only
+  observed monitor values are written to the prediction CSV.
+- [x] Default `plot_data_map` to the configured region bounds on plain axes as
+  well as cartopy axes, and fix point maps that were drawn in display
+  coordinates and appeared blank.
+- [x] Add OpenMP runtime configuration for macOS PyTorch environments, avoiding
+  duplicate-runtime aborts and segfaults.
 - [ ] Optimize retrospective GPU training on NCCS.
 - [ ] Create retrospective model-training scripts.
 - [ ] Develop a model-versioning system.
@@ -363,7 +373,10 @@ lead-specific tasks and applies one model per forecast lead.
   regions, lead times, source-availability patterns, and cross-validation
   configurations.
 - [ ] Review and update the user/developer documentation and example
-  notebooks for both retrospective and forecasting workflows.
+  notebooks for both retrospective and forecasting workflows. Progress:
+  `docs/examples/02_model_training.ipynb` now has separate retrospective and
+  forecast sections; the planned retrospective and real-time forecast
+  notebooks remain to be created.
 
 Forecast-specific validation baselines remain deferred: GEOS-CF evaluation
 will select the appropriate lead-day index, nearest-monitor evaluation will

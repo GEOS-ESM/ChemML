@@ -182,6 +182,11 @@ result = run_aqdatafusion(
 )
 ```
 
+Records are written only for observed monitor values. Missing pollutant values
+in the testing target are filled before DeepSensor builds the tasks, so no
+timestamp is dropped because another pollutant is missing; the original mask is
+then re-applied to the prediction records.
+
 Metric calculation and aggregation across completed folds belong to the later
 validation workflow. Forecasting baselines are deferred: future work must
 select the appropriate GEOS-CF lead day and use measurements no newer than the

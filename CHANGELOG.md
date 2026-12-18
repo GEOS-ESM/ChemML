@@ -6,8 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `docs/examples/02_model_training.ipynb` has separate Retrospective and
+  Forecast sections, a retrospective point map of the model mean and standard
+  deviation, and a forecast walkthrough for 1, 6, and 40 h leads (2026-12-18).
+- Regression tests for NaN-masked evaluation targets and for `plot_data_map`
+  region-bound defaults and point placement (2026-12-18).
+
 ### Fixed
 
+- Retrospective model evaluation writes observed monitor rows. Testing targets
+  with missing pollutant values are filled before DeepSensor and the original
+  mask is re-applied, so rows are no longer dropped when no site reports every
+  pollutant at once (2026-12-18).
+- `plot_data_map` applies the configured region bounds to plain axes and no
+  longer passes `transform=None` to scatter plots, which drew point maps in
+  display coordinates and left them blank (2026-12-18).
 - Package import sets `KMP_DUPLICATE_LIB_OK=TRUE` and `OMP_NUM_THREADS=1`
   (unless already set) before PyTorch loads, avoiding the duplicate-OpenMP abort
   (`OMP Error #15`) and segfaults caused by the pip `torch` wheel's bundled
