@@ -174,6 +174,16 @@ def _region_extent(configuration: Optional[Mapping[str, Any]]) -> Optional[tuple
     return float(lon_min), float(lon_max), float(lat_min), float(lat_max)
 
 
+def _point_transform(has_cartopy: bool, ccrs: Any) -> dict[str, Any]:
+    """Return the scatter transform keyword.
+
+    Passing ``transform=None`` to matplotlib places points in display pixels,
+    so the keyword is omitted on plain axes to use the data coordinates.
+    """
+
+    return {"transform": ccrs.PlateCarree()} if has_cartopy else {}
+
+
 def plot_data_map(
     data: Any = None,
     *,
@@ -241,9 +251,16 @@ def plot_data_map(
     else:
         figure = ax.figure
 
+    # Explicit extents win; otherwise the configured region bounds frame every
+    # map, with or without a basemap.
     map_extent = tuple(extent) if extent is not None else _region_extent(configuration)
-    if has_cartopy and map_extent is not None:
-        ax.set_extent(map_extent, crs=ccrs.PlateCarree())
+    if map_extent is not None:
+        if has_cartopy:
+            ax.set_extent(map_extent, crs=ccrs.PlateCarree())
+        else:
+            lon_min, lon_max, lat_min, lat_max = map_extent
+            ax.set_xlim(lon_min, lon_max)
+            ax.set_ylim(lat_min, lat_max)
     if has_cartopy:
         gridlines = ax.gridlines(draw_labels=True, linewidth=0.5, alpha=0.5, linestyle="--")
         gridlines.top_labels = False
@@ -316,7 +333,7 @@ def plot_data_map(
         if value_name and value_name in frame:
             scatter = ax.scatter(frame["lon"], frame["lat"], c=frame[value_name], s=point_size,
                                  cmap=cmap, vmin=vmin, vmax=vmax,
-                                 transform=ccrs.PlateCarree() if has_cartopy else None,
+                                 **_point_transform(has_cartopy, ccrs),
                                  edgecolors="black", linewidths=0.25)
             figure.colorbar(scatter, ax=ax, label=colorbar_label)
             plotted = True
@@ -336,7 +353,7 @@ def plot_data_map(
                 values = "black"
             ax.scatter(point_frame["lon"], point_frame["lat"], c=values, s=point_size,
                        cmap=cmap if not isinstance(values, str) else None,
-                       transform=ccrs.PlateCarree() if has_cartopy else None,
+                       **_point_transform(has_cartopy, ccrs),
                        edgecolors="black", linewidths=0.5)
             plotted = True
 

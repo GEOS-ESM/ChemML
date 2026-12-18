@@ -99,3 +99,74 @@ def test_plot_data_map_uses_nearest_ground_monitor_timestamp() -> None:
 
     assert axes.collections[0].get_offsets().shape[0] == 2
     figure.clf()
+
+
+REGION_CONFIGURATION = {"region": {"bounds": {"latitude": [33, 35], "longitude": [-85, -83]}}}
+
+
+def test_plot_data_map_defaults_to_region_bounds_for_point_data() -> None:
+    data = pd.DataFrame(
+        {
+            "lat": [33.78],
+            "lon": [-84.39],
+            "NO2": [10.0],
+            "time": pd.to_datetime(["2026-08-05T00:00:00Z"]),
+        }
+    )
+
+    figure, axes = plot_data_map(
+        data,
+        variable="NO2",
+        configuration=REGION_CONFIGURATION,
+        add_basemap=False,
+    )
+
+    assert axes.get_xlim() == (-85.0, -83.0)
+    assert axes.get_ylim() == (33.0, 35.0)
+    figure.clf()
+
+
+def test_plot_data_map_explicit_extent_overrides_region_bounds() -> None:
+    data = pd.DataFrame(
+        {
+            "lat": [33.78],
+            "lon": [-84.39],
+            "NO2": [10.0],
+            "time": pd.to_datetime(["2026-08-05T00:00:00Z"]),
+        }
+    )
+
+    figure, axes = plot_data_map(
+        data,
+        variable="NO2",
+        configuration=REGION_CONFIGURATION,
+        extent=(-84.5, -84.0, 33.5, 34.0),
+        add_basemap=False,
+    )
+
+    assert axes.get_xlim() == (-84.5, -84.0)
+    assert axes.get_ylim() == (33.5, 34.0)
+    figure.clf()
+
+
+def test_plot_data_map_point_data_is_drawn_in_data_coordinates() -> None:
+    data = pd.DataFrame(
+        {
+            "lat": [33.78],
+            "lon": [-84.39],
+            "NO2": [10.0],
+            "time": pd.to_datetime(["2026-08-05T00:00:00Z"]),
+        }
+    )
+
+    figure, axes = plot_data_map(
+        data,
+        variable="NO2",
+        configuration=REGION_CONFIGURATION,
+        add_basemap=False,
+    )
+
+    scatter = axes.collections[0]
+    display = axes.transData.transform(scatter.get_offsets())[0]
+    assert axes.bbox.contains(*display)
+    figure.clf()
