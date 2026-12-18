@@ -67,7 +67,9 @@ def run_forecast_training(
         mode="forecasting",
         force_fit=force_fit,
     )
-    loaders = build_forecast_task_loaders(conditioned, configuration)
+    loaders = build_forecast_task_loaders(
+        conditioned, configuration, lead_times_hours=leads
+    )
     results: dict[int, ConvNPTrainingResult] = {}
     directories: dict[int, Path] = {}
     dates_by_lead: dict[int, list[pd.Timestamp]] = {}

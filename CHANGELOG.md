@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Package import sets `KMP_DUPLICATE_LIB_OK=TRUE` and `OMP_NUM_THREADS=1`
+  (unless already set) before PyTorch loads, avoiding the duplicate-OpenMP abort
+  (`OMP Error #15`) and segfaults caused by the pip `torch` wheel's bundled
+  `libomp` alongside conda's `llvm-openmp` (2026-12-18).
+
+- Lead-specific forecast training builds task loaders for the requested
+  `lead_times_hours` instead of the configured default list, so leads outside
+  the configured list (for example 40 h) can be trained (2026-12-18).
+
 ### Changed
 
 - GOES-ABI acquisition selects the `ABI-L2-AODF` full-disk product when the

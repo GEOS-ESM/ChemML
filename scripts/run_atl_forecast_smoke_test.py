@@ -1,4 +1,4 @@
-"""Run a small ATL lead-one forecasting smoke test."""
+"""Run a small ATL multi-lead forecasting smoke test."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from aqdatafusion import run_aqdatafusion
 CONFIG = "config/testing_config.yaml"
 START = "2026-12-02T18:30:00Z"
 END = "2026-12-07T18:30:00Z"
+LEAD_TIMES_HOURS = [1, 6, 40]
 SOURCES = [
     "ground_monitors",
     "GEOS-CF",
@@ -25,6 +26,7 @@ SOURCES = [
     "GOES-ABI",
     "land_cover",
 ]
+FORECAST_FILENAME = "atl_multi_lead_predictions.nc"
 
 
 def main() -> None:
@@ -36,64 +38,75 @@ def main() -> None:
         source_keys=SOURCES,
         force_fit=True,
         training_options={
-            "lead_times_hours": [1],
+            "lead_times_hours": LEAD_TIMES_HOURS,
             "epochs": 10,
         },
     )
     if training_result.get("status") != "forecast_models_trained":
-        raise RuntimeError(training_result)
+        raise RuntimeError(
+            f"{training_result.get('status')}: {training_result.get('errors', training_result.get('message'))}"
+        )
 
     configuration = training_result["configuration"]
-    output_directory = Path(
+    predictions_directory = Path(
         configuration["filepaths"]["working"]["predictions_directory"]
-    ) / "convnp_lead_1h"
-    output_directory.mkdir(parents=True, exist_ok=True)
-
-    loaders = training_result["task_loaders"][1]
-    dates = training_result["initialization_dates"][1]
-    task_time = pd.Timestamp(dates[0]).tz_localize(None)
-    task = loaders.training(
-        task_time,
-        context_sampling=loaders.training_context_sampling,
-        target_sampling=loaders.training_target_sampling,
-        split_frac=0.8,
     )
-    task_summary = {
-        "initialization_time": str(task_time),
-        "context_delta_t": list(loaders.training.context_delta_t),
-        "target_delta_t": list(loaders.training.target_delta_t),
-        "context_variable_ids": [
-            list(values) for values in loaders.training.context_var_IDs_and_delta_t
-        ],
-        "target_variable_ids": [
-            list(values) for values in loaders.training.target_var_IDs_and_delta_t
-        ],
-        "context_shapes": [
-            {"X": _shape(x), "Y": _shape(y)}
-            for x, y in zip(task["X_c"], task["Y_c"])
-        ],
-        "target_shapes": [
-            {"X": _shape(x), "Y": _shape(y)}
-            for x, y in zip(task["X_t"], task["Y_t"])
-        ],
-    }
-    (output_directory / "task_example.json").write_text(
-        json.dumps(task_summary, indent=2, default=str), encoding="utf-8"
-    )
+    summaries = {}
+    figures = {}
+    for lead in LEAD_TIMES_HOURS:
+        output_directory = predictions_directory / f"convnp_lead_{lead}h"
+        output_directory.mkdir(parents=True, exist_ok=True)
 
-    result = training_result["training"][1]
-    figure, axis = plt.subplots(figsize=(8, 5))
-    epochs = range(1, len(result.losses) + 1)
-    axis.plot(epochs, result.losses, marker="o", label="training")
-    axis.plot(epochs, result.validation_losses, marker="o", label="validation")
-    axis.set_xlabel("Epoch")
-    axis.set_ylabel("ConvNP loss")
-    axis.set_title("ATL lead-1 forecast training")
-    axis.grid(True, alpha=0.3)
-    axis.legend()
-    figure.tight_layout()
-    figure.savefig(output_directory / "training_loss.png", dpi=150)
-    plt.close(figure)
+        loaders = training_result["task_loaders"][lead]
+        dates = training_result["initialization_dates"][lead]
+        task_time = pd.Timestamp(dates[0]).tz_localize(None)
+        task = loaders.training(
+            task_time,
+            context_sampling=loaders.training_context_sampling,
+            target_sampling=loaders.training_target_sampling,
+            split_frac=0.8,
+        )
+        task_summary = {
+            "lead_time_hours": lead,
+            "initialization_time": str(task_time),
+            "context_delta_t": list(loaders.training.context_delta_t),
+            "target_delta_t": list(loaders.training.target_delta_t),
+            "context_variable_ids": [
+                list(values) for values in loaders.training.context_var_IDs_and_delta_t
+            ],
+            "target_variable_ids": [
+                list(values) for values in loaders.training.target_var_IDs_and_delta_t
+            ],
+            "context_shapes": [
+                {"X": _shape(x), "Y": _shape(y)}
+                for x, y in zip(task["X_c"], task["Y_c"])
+            ],
+            "target_shapes": [
+                {"X": _shape(x), "Y": _shape(y)}
+                for x, y in zip(task["X_t"], task["Y_t"])
+            ],
+        }
+        task_path = output_directory / "task_example.json"
+        task_path.write_text(
+            json.dumps(task_summary, indent=2, default=str), encoding="utf-8"
+        )
+        summaries[lead] = task_path
+
+        result = training_result["training"][lead]
+        figure, axis = plt.subplots(figsize=(8, 5))
+        epochs = range(1, len(result.losses) + 1)
+        axis.plot(epochs, result.losses, marker="o", label="training")
+        axis.plot(epochs, result.validation_losses, marker="o", label="validation")
+        axis.set_xlabel("Epoch")
+        axis.set_ylabel("ConvNP loss")
+        axis.set_title(f"ATL lead-{lead} h forecast training")
+        axis.grid(True, alpha=0.3)
+        axis.legend()
+        figure.tight_layout()
+        loss_path = output_directory / "training_loss.png"
+        figure.savefig(loss_path, dpi=150)
+        plt.close(figure)
+        figures[lead] = loss_path
 
     application_result = run_aqdatafusion(
         CONFIG,
@@ -102,17 +115,31 @@ def main() -> None:
         end_time=END,
         source_keys=SOURCES,
         application_options={
-            "lead_times_hours": [1],
-            "filename": "atl_lead1_predictions.nc",
+            "lead_times_hours": LEAD_TIMES_HOURS,
+            "filename": FORECAST_FILENAME,
         },
     )
     if application_result.get("status") != "forecasts_generated":
-        raise RuntimeError(application_result)
+        raise RuntimeError(
+            f"{application_result.get('status')}: {application_result.get('errors', application_result.get('message'))}"
+        )
+
+    dataset = application_result["dataset"]
+    produced_leads = [int(value) for value in dataset["forecast_lead_hours"].values]
+    if produced_leads != LEAD_TIMES_HOURS:
+        raise RuntimeError(
+            f"expected forecast leads {LEAD_TIMES_HOURS}, got {produced_leads}"
+        )
+
     print(json.dumps({
-        "task_example": str(output_directory / "task_example.json"),
-        "training_loss": str(output_directory / "training_loss.png"),
+        "lead_times_hours": LEAD_TIMES_HOURS,
+        "task_examples": {str(lead): str(path) for lead, path in summaries.items()},
+        "training_losses": {str(lead): str(path) for lead, path in figures.items()},
         "forecast_netcdf": str(application_result["output_path"]),
-        "model_directory": str(training_result["model_directories"][1]),
+        "model_directories": {
+            str(lead): str(path)
+            for lead, path in training_result["model_directories"].items()
+        },
     }, indent=2))
 
 
