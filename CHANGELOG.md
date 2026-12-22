@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Forecast grid application can return posterior samples
+  (`sample_posterior`, `n_samples`, `seed`). Samples are drawn from the model
+  over the full grid and written as `{variable}_sample_{i}`, matching the
+  retrospective output. DeepSensor's forecast `Prediction` table cannot store
+  these predictions for multi-variable targets (DeepSensor 0.4.4), so the
+  workaround bypasses it. Regression tests cover shape, seeding, sample
+  statistics, and variable assembly (2026-12-22).
+
 - Shared time-handling helpers in `aqdatafusion/utils/time.py` define one UTC
   convention: naive UTC at `datetime64[ns]` for storage and xarray/DeepSensor
   data, and timezone-aware UTC for pandas computation. Regression tests cover

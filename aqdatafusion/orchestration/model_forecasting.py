@@ -129,10 +129,6 @@ def run_model_forecasting(
                 context_sampling=loader.testing_context_sampling,
                 target_sampling="all",
             )
-            if n_samples:
-                raise NotImplementedError(
-                    "posterior samples are not yet supported by forecast grid application"
-                )
             normalized_points = processor.map_coords(prediction_grid)
             task["X_t"] = [
                 normalized_points.reset_index()[["x1", "x2"]].to_numpy().T
@@ -146,26 +142,14 @@ def run_model_forecasting(
                 )
             raw_mean = _as_numpy(runner.mean(task))
             raw_std = _as_numpy(runner.model.std(task))
-            fields: dict[str, xr.DataArray] = {}
-            target_ids = list(loader.testing.target_var_IDs[0])
-            for target_index, target_id in enumerate(target_ids):
-                variable = _unprefixed_variable(target_id)
-                mean = processor_manager.unnormalise_values(
-                    processor, target_id, raw_mean[target_index]
-                )
-                std = processor_manager.unnormalise_values(
-                    processor, target_id, raw_std[target_index],
-                    add_offset=False,
-                )
-                shape = (len(latitude), len(longitude))
-                fields[f"{variable}_mean"] = xr.DataArray(
-                    np.asarray(mean).reshape(shape), dims=("lat", "lon"),
-                    coords={"lat": latitude, "lon": longitude},
-                )
-                fields[f"{variable}_std"] = xr.DataArray(
-                    np.asarray(std).reshape(shape), dims=("lat", "lon"),
-                    coords={"lat": latitude, "lon": longitude},
-                )
+            raw_samples = _draw_grid_samples(runner, task, n_samples, seed + index)
+            fields = _grid_fields(
+                loader.testing.target_var_IDs[0], raw_mean, raw_std, raw_samples,
+                lambda target_id, values, add_offset=True: processor_manager.unnormalise_values(
+                    processor, target_id, values, add_offset=add_offset
+                ),
+                latitude, longitude,
+            )
             lead_parts.append(xr.Dataset(fields).expand_dims(time=[target_times[index].tz_localize(None)]))
         result_parts.append(
             xr.concat(lead_parts, dim="time").expand_dims(
@@ -242,6 +226,65 @@ def _as_numpy(value: Any) -> np.ndarray:
     if hasattr(value, "detach"):
         value = value.detach().cpu().numpy()
     return np.asarray(value)
+
+
+def _grid_fields(
+    target_ids: Sequence[str],
+    raw_mean: np.ndarray,
+    raw_std: np.ndarray,
+    raw_samples: np.ndarray,
+    unnormalise: Any,
+    latitude: np.ndarray,
+    longitude: np.ndarray,
+) -> dict[str, xr.DataArray]:
+    """Assemble ``{variable}_mean``, ``_std`` and ``_sample_i`` grid fields.
+
+    ``raw_samples`` has shape ``(n_samples, n_vars, n_points)``; it may be empty
+    when no posterior samples were requested. Standard deviations are
+    scale-only, so the offset is not applied to them.
+    """
+
+    shape = (len(latitude), len(longitude))
+    coords = {"lat": latitude, "lon": longitude}
+    fields: dict[str, xr.DataArray] = {}
+    n_samples = raw_samples.shape[0] if raw_samples.ndim == 3 else 0
+    for target_index, target_id in enumerate(target_ids):
+        variable = _unprefixed_variable(target_id)
+        mean = unnormalise(target_id, raw_mean[target_index])
+        std = unnormalise(target_id, raw_std[target_index], add_offset=False)
+        fields[f"{variable}_mean"] = xr.DataArray(
+            np.asarray(mean).reshape(shape), dims=("lat", "lon"), coords=coords,
+        )
+        fields[f"{variable}_std"] = xr.DataArray(
+            np.asarray(std).reshape(shape), dims=("lat", "lon"), coords=coords,
+        )
+        for sample_index in range(n_samples):
+            sample = unnormalise(target_id, raw_samples[sample_index][target_index])
+            fields[f"{variable}_sample_{sample_index}"] = xr.DataArray(
+                np.asarray(sample).reshape(shape), dims=("lat", "lon"), coords=coords,
+            )
+    return fields
+
+
+def _draw_grid_samples(runner: Any, task: Any, n_samples: int, seed: int) -> np.ndarray:
+    """Draw joint posterior samples over the task's grid targets.
+
+    DeepSensor's ``Prediction`` table cannot store forecast-mode predictions
+    for multi-variable target sets, so samples are drawn directly from the
+    model over the full grid ``X_t`` and returned as ``(n_samples, n_vars,
+    n_points)`` in the same order as the mean and standard deviation.
+    """
+    if not n_samples:
+        return np.empty((0,))
+    # DeepSensor draws through the lab/torch backends, so seed those as well as
+    # NumPy; this matches the seeding DeepSensor's predict() applies itself.
+    import lab.torch as lab_torch
+    import torch
+
+    torch.manual_seed(seed)
+    lab_torch.set_random_seed(seed)
+    np.random.seed(seed)
+    return _as_numpy(runner.model.sample(task, n_samples=n_samples))
 
 
 def _available_initialization_times(
