@@ -28,6 +28,8 @@ from aqdatafusion.data_management import DatabaseManager
 from aqdatafusion.forecasting import ConvNPWrapper
 
 from .model_training import _cv_options, _model_directory
+from aqdatafusion.utils.time import utc as _utc
+from aqdatafusion.utils.time import utc_index
 
 
 def run_model_application(
@@ -288,7 +290,7 @@ def _reference_times(
     available: list[pd.DatetimeIndex] = []
     for source in data.values():
         if isinstance(source, xr.Dataset) and "time" in source.coords:
-            available.append(pd.DatetimeIndex(pd.to_datetime(source.time.values, utc=True)))
+            available.append(utc_index(source.time.to_index()))
         elif isinstance(source, pd.DataFrame):
             if isinstance(source.index, pd.MultiIndex) and "time" in source.index.names:
                 values = source.index.get_level_values("time")
@@ -302,11 +304,6 @@ def _reference_times(
         return times[(times >= start) & (times < end)]
     frequency = pd.Timedelta(str(options.get("frequency", "1h")))
     return pd.date_range(start, end, freq=frequency, inclusive="left")
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    return timestamp.tz_localize("UTC") if timestamp.tzinfo is None else timestamp.tz_convert("UTC")
 
 
 def _task_time(value: Any) -> pd.Timestamp:

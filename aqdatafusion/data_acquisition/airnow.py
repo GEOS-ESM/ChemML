@@ -11,6 +11,7 @@ import requests
 
 from aqdatafusion.contracts import DataRequest, DatasetBundle
 from aqdatafusion.data_acquisition.base import AcquisitionError
+from aqdatafusion.utils.time import utc as _utc
 
 AIRNOW_URL = "https://www.airnowapi.org/aq/data/"
 POLLUTANTS = ("PM2.5", "PM10", "NO2", "O3", "SO2", "CO")
@@ -22,13 +23,6 @@ API_PARAMETERS = {
     "SO2": "SO2",
     "CO": "CO",
 }
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
 
 
 class AirNowDataSource:

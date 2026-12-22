@@ -11,6 +11,7 @@ import requests
 
 from aqdatafusion.contracts import DataRequest, DatasetBundle
 from aqdatafusion.data_acquisition.base import AcquisitionError
+from aqdatafusion.utils.time import utc as _utc
 
 OPENAQ_URL = "https://api.openaq.org/v3"
 POLLUTANTS = ("PM2.5", "PM10", "NO2", "O3", "SO2", "CO")
@@ -18,13 +19,6 @@ OPENAQ_PARAMETERS = {
     "pm25": "PM2.5", "pm2.5": "PM2.5", "pm10": "PM10",
     "no2": "NO2", "o3": "O3", "so2": "SO2", "co": "CO",
 }
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
 
 
 class OpenAQDataSource:

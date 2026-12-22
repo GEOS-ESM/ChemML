@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Shared time-handling helpers in `aqdatafusion/utils/time.py` define one UTC
+  convention: naive UTC at `datetime64[ns]` for storage and xarray/DeepSensor
+  data, and timezone-aware UTC for pandas computation. Regression tests cover
+  mixed offsets and input resolutions (2026-12-22).
+
+### Changed
+
+- Duplicated private UTC conversion helpers across the data-management,
+  conditioning, acquisition, and orchestration modules now use the shared
+  time utilities, and xarray time coordinates are read with `.to_index()`
+  rather than the deprecated tz-aware `.values` (2026-12-22).
+
 - `docs/examples/02_model_training.ipynb` has separate Retrospective and
   Forecast sections, a retrospective point map of the model mean and standard
   deviation, and a forecast walkthrough for 1, 6, and 40 h leads (2026-12-18).

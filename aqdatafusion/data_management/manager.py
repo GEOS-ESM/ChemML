@@ -29,6 +29,8 @@ from aqdatafusion.data_management.registry import SourceRegistry, default_source
 from aqdatafusion.preprocessing.generic import GenericPreprocessor
 from aqdatafusion.data_management.validation import validate_site_coordinates
 from aqdatafusion.utils.logging import get_logger
+from aqdatafusion.utils.time import utc as _utc
+from aqdatafusion.utils.time import naive_utc_ns_int as _utc_nanoseconds
 
 
 @dataclass
@@ -47,29 +49,6 @@ class DatabaseUpdateReport:
             "sources": self.sources,
             "warnings": self.warnings,
         }
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
-
-
-def _utc_nanoseconds(values: pd.DatetimeIndex) -> Any:
-    """Return timestamps as UTC nanosecond integers.
-
-    CSV readers and pandas operations can produce either timezone-naive or
-    timezone-aware indexes. Naive archive timestamps are defined as UTC by
-    ChemML's data contract.
-    """
-
-    index = pd.DatetimeIndex(values)
-    if index.tz is None:
-        index = index.tz_localize("UTC")
-    else:
-        index = index.tz_convert("UTC")
-    return index.tz_localize(None).astype("datetime64[ns]").asi8
 
 
 def _normalize_xarray_time(dataset: Any, time_name: str) -> Any:

@@ -10,6 +10,7 @@ import xarray as xr
 
 from aqdatafusion.data_conditioning import build_task_loaders, run_conditioning
 from aqdatafusion.forecasting import ConvNPTrainingResult, ConvNPWrapper
+from aqdatafusion.utils.time import utc_index
 
 
 def run_model_training(
@@ -153,7 +154,7 @@ def _required_fold(settings: Mapping[str, Any], dimension: str) -> int:
 
 def _partition_times(data: Any) -> list[pd.Timestamp]:
     if isinstance(data, xr.Dataset):
-        values = pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))
+        values = utc_index(data.time.to_index())
     elif isinstance(data, pd.DataFrame):
         if isinstance(data.index, pd.MultiIndex) and "time" in data.index.names:
             values = pd.DatetimeIndex(

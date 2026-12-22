@@ -8,6 +8,7 @@ from typing import Any, Mapping, Optional
 import numpy as np
 import pandas as pd
 
+from aqdatafusion.utils.time import utc as _utc
 from aqdatafusion.validation.retrospective_metrics import (
     compute_confidence_coverage,
     compute_hourly_metrics,
@@ -126,11 +127,6 @@ def _filter_interval(frame: pd.DataFrame, start_time: Any, end_time: Any) -> pd.
     if end_time is not None:
         result = result[result["time"] < _utc(end_time)]
     return result
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    return timestamp.tz_localize("UTC") if timestamp.tzinfo is None else timestamp.tz_convert("UTC")
 
 
 def _summarize_folds(by_fold: pd.DataFrame) -> pd.DataFrame:

@@ -10,6 +10,8 @@ import pandas as pd
 import xarray as xr
 
 from .workflow import TrainingTestingData
+from aqdatafusion.utils.time import naive_utc_ns
+from aqdatafusion.utils.time import utc_index
 
 
 @dataclass
@@ -538,26 +540,20 @@ def _contains_variable(data: Any, name: str) -> bool:
     return False
 
 
-def _naive_ns_times(times: pd.DatetimeIndex) -> pd.DatetimeIndex:
-    """Return naive UTC times at nanosecond precision, matching xarray."""
-
-    return pd.DatetimeIndex(times.tz_localize(None).astype("datetime64[ns]"))
-
-
 def _normalize_task_times(data: Any) -> Any:
     """Use DeepSensor's naive-UTC timestamp convention for all task inputs."""
 
     if isinstance(data, xr.Dataset):
         if "time" not in data.coords:
             return data
-        times = pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))
-        return data.assign_coords(time=_naive_ns_times(times))
+        times = utc_index(data.time.to_index())
+        return data.assign_coords(time=naive_utc_ns(times))
     if isinstance(data, pd.DataFrame):
         if not isinstance(data.index, pd.MultiIndex) or "time" not in data.index.names:
             return data
         index_names = list(data.index.names)
         frame = data.reset_index()
-        frame["time"] = _naive_ns_times(pd.DatetimeIndex(pd.to_datetime(frame["time"], utc=True)))
+        frame["time"] = naive_utc_ns(pd.DatetimeIndex(pd.to_datetime(frame["time"], utc=True)))
         return frame.set_index(index_names).sort_index()
     return data
 
@@ -579,7 +575,7 @@ def _configured_auxiliary_features(configuration: Mapping[str, Any]) -> set[str]
 
 def _dataset_times(data: Any) -> pd.DatetimeIndex:
     if isinstance(data, xr.Dataset):
-        return pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True)).unique().sort_values()
+        return utc_index(data.time.to_index()).unique().sort_values()
     if isinstance(data, pd.DataFrame):
         if isinstance(data.index, pd.MultiIndex) and "time" in data.index.names:
             values = data.index.get_level_values("time")

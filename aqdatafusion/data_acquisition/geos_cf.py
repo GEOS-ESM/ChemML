@@ -22,6 +22,7 @@ import xarray as xr
 from aqdatafusion.contracts import DataRequest, DatasetBundle
 from aqdatafusion.data_acquisition.base import AcquisitionError
 from aqdatafusion.data_acquisition.generic import RemoteDataSource
+from aqdatafusion.utils.time import naive_utc_ns
 
 
 SOURCE_KEY = "GEOS-CF"
@@ -361,6 +362,7 @@ def _open_chunked_subset(
                     chunk = _open_subset(
                         url, variable_group, bounds, chunk_start, chunk_end
                     )
+                    chunk = chunk.assign_coords(time=naive_utc_ns(chunk.time.to_index()))
                     error = None
                     break
                 except Exception as caught:

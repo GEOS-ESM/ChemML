@@ -27,6 +27,7 @@ from aqdatafusion.forecasting import ConvNPWrapper
 
 from .model_forecasting_helpers import forecast_model_directory
 from .model_application import _output_directory, _target_axes, _target_grid
+from aqdatafusion.utils.time import utc as _utc
 
 
 def run_model_forecasting(
@@ -229,11 +230,6 @@ def _application_forecast_loader(context_data, target_grid, configuration, init_
 def _task_time(value: Any) -> pd.Timestamp:
     timestamp = _utc(value)
     return timestamp.tz_localize(None)
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    return timestamp.tz_localize("UTC") if timestamp.tzinfo is None else timestamp.tz_convert("UTC")
 
 
 def _unprefixed_variable(value: str) -> str:

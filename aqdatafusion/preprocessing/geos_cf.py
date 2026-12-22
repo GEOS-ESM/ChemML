@@ -10,6 +10,7 @@ import pandas as pd
 import xarray as xr
 
 from aqdatafusion.contracts import DatasetBundle
+from aqdatafusion.utils.time import utc_index
 
 
 SOURCE_KEY = "GEOS-CF"
@@ -116,7 +117,7 @@ def _filename_initialization(source_url: Any) -> str | None:
 
 def _combine_by_valid_time(frames: list[xr.Dataset]) -> xr.Dataset:
     combined = xr.concat(frames, dim="time").sortby("time")
-    times = pd.DatetimeIndex(pd.to_datetime(combined.time.values, utc=True))
+    times = utc_index(combined.time.to_index())
     records: list[xr.Dataset] = []
     output_times: list[pd.Timestamp] = []
     for timestamp in times.unique().sort_values():

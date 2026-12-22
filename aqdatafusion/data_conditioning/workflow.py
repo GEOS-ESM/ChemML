@@ -18,6 +18,7 @@ from .features import (
     select_geos_cf_analysis,
 )
 from .pipeline import load_conditioned_sources
+from aqdatafusion.utils.time import utc_index
 
 
 @dataclass
@@ -409,7 +410,7 @@ def _common_reference_times(
 ) -> pd.DatetimeIndex:
     for data in datasets.values():
         if isinstance(data, xr.Dataset) and "time" in data.coords:
-            return pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))
+            return utc_index(data.time.to_index())
         if isinstance(data, pd.DataFrame) and "time" in data.columns:
             return pd.DatetimeIndex(pd.to_datetime(data.time.unique(), utc=True)).sort_values()
     raise ValueError("aligned datasets do not contain a common time coordinate")
@@ -602,7 +603,7 @@ def datasets_time_from_mask(
 
     for data in datasets.values():
         if isinstance(data, xr.Dataset) and "time" in data.coords:
-            return pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))[mask.to_numpy()]
+            return utc_index(data.time.to_index())[mask.to_numpy()]
         if isinstance(data, pd.DataFrame) and "time" in data.columns:
             return pd.DatetimeIndex(pd.to_datetime(data.time.unique(), utc=True)).sort_values()[mask.to_numpy()]
     raise ValueError("cannot derive selected timestamps from empty datasets")
@@ -638,7 +639,7 @@ def _dataset_bounds(
         if isinstance(data, xr.Dataset):
             if "time" not in data.coords or not data.time.size:
                 continue
-            times = pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))
+            times = utc_index(data.time.to_index())
         elif isinstance(data, pd.DataFrame):
             if "time" not in data.columns or data.empty:
                 continue

@@ -7,6 +7,7 @@ from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 import xarray as xr
+from aqdatafusion.utils.time import naive_utc_ns, utc as _utc
 
 
 def build_reference_times(
@@ -67,11 +68,7 @@ def align_to_reference_times(
     if isinstance(data, xr.Dataset):
         target = reference.tz_localize(None)
         normalized = data.assign_coords(
-            {
-                time_name: pd.DatetimeIndex(
-                    pd.to_datetime(data[time_name].values, utc=True)
-                ).tz_localize(None)
-            }
+            {time_name: naive_utc_ns(data[time_name].to_index())}
         )
         result = normalized.sortby(time_name).reindex(
             {time_name: target}, method=None if method == "exact" else method,
@@ -185,13 +182,6 @@ def _xarray_source_times(
     if valid.any():
         values[valid] = source[indices[valid]].tz_localize(None).to_numpy(dtype="datetime64[ns]")
     return xr.DataArray(values, dims="time", coords={"time": reference.tz_localize(None)}, name="source_time")
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
 
 
 __all__ = ["align_to_reference_times", "build_reference_times", "validate_evenly_spaced"]

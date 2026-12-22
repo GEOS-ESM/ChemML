@@ -15,6 +15,8 @@ from aqdatafusion.data_conditioning import (
 from aqdatafusion.forecasting import ConvNPTrainingResult, ConvNPWrapper
 
 from .model_forecasting_helpers import forecast_model_directory
+from aqdatafusion.utils.time import utc as _utc
+from aqdatafusion.utils.time import utc_index
 
 
 def run_forecast_training(
@@ -108,7 +110,7 @@ def _initialization_dates(
     n_latest: int,
 ) -> list[pd.Timestamp]:
     if hasattr(data, "time"):
-        target_times = pd.DatetimeIndex(pd.to_datetime(data.time.values, utc=True))
+        target_times = utc_index(data.time.to_index())
     elif hasattr(data, "index") and isinstance(data.index, pd.MultiIndex) and "time" in data.index.names:
         target_times = pd.DatetimeIndex(
             pd.to_datetime(data.index.get_level_values("time"), utc=True)
@@ -134,16 +136,9 @@ def _loader_initialization_dates(
     auxiliary = loader_bundle.training_aux_at_targets
     if auxiliary is None or "time" not in auxiliary.coords:
         raise ValueError("forecast loader did not provide initialization timestamps")
-    values = pd.DatetimeIndex(pd.to_datetime(auxiliary.time.values, utc=True))
+    values = utc_index(auxiliary.time.to_index())
     values = values[(values >= start) & (values < end)]
     return list(values.unique().sort_values())
-
-
-def _utc(value: Any) -> pd.Timestamp:
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
 
 
 __all__ = ["run_forecast_training"]

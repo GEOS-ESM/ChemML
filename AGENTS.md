@@ -146,6 +146,26 @@ There is no project build command. For local checks:
 
 Use LF line endings, trim trailing whitespace, and keep a final newline. Follow `.editorconfig`: four spaces for Python, two spaces for YAML and CMake, and no tabs. Use descriptive `snake_case` for new Python variables and functions; retain existing uppercase-style names when editing the legacy runner unless a focused cleanup is intended. Keep notebooks readable and explain non-obvious scientific assumptions in Markdown cells. Specific Python and dependency versions are provisional; check and update them as the workflow is built out and its compatibility is established.
 
+### Time handling convention
+
+Use the shared helpers in `aqdatafusion/utils/time.py`; do not add new
+private timestamp-conversion helpers.
+
+- Stored, NetCDF, xarray, and DeepSensor times are timezone-naive UTC at
+  `datetime64[ns]` precision. Use `naive_utc_ns()` or `naive_utc()`.
+- pandas computations and comparisons use timezone-aware UTC. Use `utc()` for
+  scalars and `utc_index()` for array-like input.
+- Naive input is UTC; timezone-aware input is converted to UTC before any
+  wall-time is dropped. Never call `tz_localize(None)` on an index that has not
+  first been converted to UTC.
+- Normalize resolution with `.as_unit("ns")` before using `.asi8`, `.value`, or
+  NumPy comparisons; pandas 3 may produce `s`, `ms`, or `us` values.
+- Read xarray time coordinates through `.to_index()` rather than `.values`,
+  because `.values` on a timezone-aware index is deprecated in pandas 3.
+- Local time (`region.timezone`) is for display, diurnal grouping, and day
+  boundaries only. Source-specific hour-centre offsets are scientific rules and
+  must stay in their preprocessors.
+
 ### Workflow module design
 
 Keep the stage boundaries consistent as the package is implemented:
